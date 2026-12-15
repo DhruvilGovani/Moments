@@ -1,0 +1,439 @@
+package com.moments.app.ui.components
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.Eco
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import com.moments.app.data.MomentEntity
+import com.moments.app.ui.theme.MomentsPalette
+import kotlinx.coroutines.launch
+
+@Composable
+fun LightboxDialog(
+    albumTitle: String,
+    moments: List<MomentEntity>,
+    initialIndex: Int,
+    onDismiss: () -> Unit,
+    onSaveEdit: (MomentEntity, String, String) -> Unit
+) {
+    if (moments.isEmpty()) return
+    val pagerState = rememberPagerState(
+        initialPage = initialIndex.coerceIn(0, moments.lastIndex),
+        pageCount = { moments.size }
+    )
+    val scope = rememberCoroutineScope()
+    val currentMoment = moments[pagerState.currentPage]
+
+    var editedTitle by remember(currentMoment.id) { mutableStateOf(currentMoment.title) }
+    var editedStory by remember(currentMoment.id) { mutableStateOf(currentMoment.story) }
+
+    LaunchedEffect(currentMoment.id) {
+        editedTitle = currentMoment.title
+        editedStory = currentMoment.story
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xF2101512))
+                .padding(16.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Top Bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Eco,
+                            contentDescription = null,
+                            tint = MomentsPalette.Sage,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Branch ${String.format("%02d", pagerState.currentPage + 1)} / ${String.format("%02d", moments.size)} • $albumTitle",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFB5BEB8)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.1f))
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+                    }
+                }
+
+                // Swipeable Photo Pager
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AsyncImage(
+                                model = moments[page].imageUri,
+                                contentDescription = moments[page].title,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                            )
+                        }
+                    }
+
+                    if (moments.size > 1) {
+                        IconButton(
+                            onClick = {
+                                val prev = (pagerState.currentPage - 1 + moments.size) % moments.size
+                                scope.launch { pagerState.animateScrollToPage(prev) }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f))
+                        ) {
+                            Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous", tint = Color.White)
+                        }
+
+                        IconButton(
+                            onClick = {
+                                val next = (pagerState.currentPage + 1) % moments.size
+                                scope.launch { pagerState.animateScrollToPage(next) }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f))
+                        ) {
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = "Next", tint = Color.White)
+                        }
+                    }
+                }
+
+                // Bottom Inline Story Editor
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = currentMoment.meta.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MomentsPalette.GoldLeaf
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = editedTitle,
+                        onValueChange = { editedTitle = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.headlineSmall.copy(
+                            color = Color.White,
+                            textAlign = TextAlign.Center
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = editedStory,
+                        onValueChange = { editedStory = it },
+                        maxLines = 2,
+                        placeholder = { Text("Write a reflection for this branch...", color = Color.Gray) },
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = Color(0xFFD6D3CD),
+                            fontStyle = FontStyle.Italic,
+                            textAlign = TextAlign.Center
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = { onSaveEdit(currentMoment, editedTitle, editedStory) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MomentsPalette.GoldLeaf,
+                            contentColor = MomentsPalette.NightBg
+                        ),
+                        shape = CircleShape
+                    ) {
+                        Text("Save Note")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AddMomentDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (title: String, meta: String, story: String, photoUri: Uri?) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var meta by remember { mutableStateOf("") }
+    var story by remember { mutableStateOf("") }
+    var selectedUri by remember { mutableStateOf<Uri?>(null) }
+
+    val picker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) selectedUri = uri
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Sprout New Branch", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                Text("Add a Moment", style = MaterialTheme.typography.headlineSmall)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(88.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(1.5.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                        .clickable {
+                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Rounded.AddPhotoAlternate,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                        Text(
+                            text = if (selectedUri != null) "Photo selected" else "Pick photo from device (optional)",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Title *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = meta,
+                    onValueChange = { meta = it },
+                    label = { Text("Date / Place") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = story,
+                    onValueChange = { story = it },
+                    label = { Text("Journal Note") },
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Button(
+                        onClick = {
+                            if (title.isNotBlank()) {
+                                onConfirm(title, meta, story, selectedUri)
+                            }
+                        },
+                        shape = CircleShape
+                    ) {
+                        Text("Sprout Branch")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NewAlbumDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (title: String, location: String, season: String, photoUris: List<Uri>) -> Unit
+) {
+    var title by remember { mutableStateOf("") }
+    var location by remember { mutableStateOf("") }
+    var season by remember { mutableStateOf("") }
+    var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+
+    val multiPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(20)
+    ) { uris ->
+        if (uris.isNotEmpty()) selectedUris = uris
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Plant New Vine", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                Text("New Album", style = MaterialTheme.typography.headlineSmall)
+
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Album Name *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = location,
+                        onValueChange = { location = it },
+                        label = { Text("Location") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = season,
+                        onValueChange = { season = it },
+                        label = { Text("Season") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(88.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(1.5.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                        .clickable {
+                            multiPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Rounded.Collections,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                        Text(
+                            text = if (selectedUris.isNotEmpty()) "${selectedUris.size} photos ready to weave" else "Select multiple photos",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Button(
+                        onClick = {
+                            if (title.isNotBlank()) {
+                                onConfirm(title, location, season, selectedUris)
+                            }
+                        },
+                        shape = CircleShape
+                    ) {
+                        Text("Create Vine")
+                    }
+                }
+            }
+        }
+    }
+}

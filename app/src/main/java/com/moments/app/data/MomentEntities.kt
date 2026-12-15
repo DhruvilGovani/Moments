@@ -1,0 +1,49 @@
+package com.moments.app.data
+
+import androidx.room.Embedded
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import androidx.room.Relation
+
+@Entity(tableName = "albums")
+data class AlbumEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val location: String,
+    val season: String,
+    val subtitle: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "moments",
+    foreignKeys = [
+        ForeignKey(
+            entity = AlbumEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["albumId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["albumId"])]
+)
+data class MomentEntity(
+    @PrimaryKey val id: String,
+    val albumId: String,
+    val title: String,
+    val meta: String,
+    val story: String,
+    val imageUri: String,
+    val sortOrder: Int
+)
+
+data class AlbumWithMoments(
+    @Embedded val album: AlbumEntity,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "albumId"
+    )
+    val moments: List<MomentEntity>
+)

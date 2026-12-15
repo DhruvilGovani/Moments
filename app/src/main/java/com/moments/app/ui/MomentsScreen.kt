@@ -1,0 +1,539 @@
+package com.moments.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.LocalFlorist
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.moments.app.data.AlbumWithMoments
+import com.moments.app.data.MomentEntity
+import com.moments.app.ui.components.AddMomentDialog
+import com.moments.app.ui.components.CreeperVineSegment
+import com.moments.app.ui.components.LightboxDialog
+import com.moments.app.ui.components.NewAlbumDialog
+import com.moments.app.ui.theme.MomentsPalette
+import kotlinx.coroutines.launch
+
+@Composable
+fun MomentsScreen(
+    uiState: MomentsUiState,
+    onSelectAlbum: (String) -> Unit,
+    onToggleNightGarden: () -> Unit,
+    onAddMoment: (String, String, String, android.net.Uri?) -> Unit,
+    onCreateAlbum: (String, String, String, List<android.net.Uri>) -> Unit,
+    onUpdateMoment: (MomentEntity, String, String) -> Unit
+) {
+    val activeAlbum = uiState.activeAlbum
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+
+    var lightboxStartIndex by remember { mutableStateOf<Int?>(null) }
+    var showAddMomentDialog by remember { mutableStateOf(false) }
+    var showNewAlbumDialog by remember { mutableStateOf(false) }
+
+    val vineColor = if (uiState.isNightGarden) MomentsPalette.Sage else MomentsPalette.Forest
+    val leafColor = if (uiState.isNightGarden) MomentsPalette.DeepMoss else MomentsPalette.Moss
+    val budColor = if (uiState.isNightGarden) MomentsPalette.GoldLeaf else MomentsPalette.Terracotta
+    val bgColor = MaterialTheme.colorScheme.background
+
+    Scaffold(
+        containerColor = bgColor,
+        topBar = {
+            FloatingBotanicalTopBar(
+                albums = uiState.albums,
+                activeAlbumId = activeAlbum?.album?.id,
+                isNightGarden = uiState.isNightGarden,
+                onSelectAlbum = { id ->
+                    onSelectAlbum(id)
+                    scope.launch { listState.animateScrollToItem(0) }
+                },
+                onOpenNewAlbum = { showNewAlbumDialog = true },
+                onOpenAddMoment = { showAddMomentDialog = true },
+                onToggleTheme = onToggleNightGarden
+            )
+        }
+    ) { innerPadding ->
+        if (activeAlbum == null) return@Scaffold
+
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                bottom = 48.dp,
+                start = 12.dp,
+                end = 12.dp
+            ),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            // Hero Seed Header
+            item(key = "hero-${activeAlbum.album.id}") {
+                AlbumHeroHeader(album = activeAlbum, budColor = budColor)
+            }
+
+            // Alternating Creeper Vine Nodes
+            itemsIndexed(
+                items = activeAlbum.moments,
+                key = { _, moment -> moment.id }
+            ) { idx, moment ->
+                val photoOnRight = idx % 2 == 0
+                CreeperTimelineRow(
+                    index = idx,
+                    moment = moment,
+                    photoOnRight = photoOnRight,
+                    isLast = idx == activeAlbum.moments.lastIndex,
+                    vineColor = vineColor,
+                    leafColor = leafColor,
+                    budColor = budColor,
+                    bgColor = bgColor,
+                    onPhotoClick = { lightboxStartIndex = idx }
+                )
+            }
+
+            // Rewind to Root Footer
+            item(key = "footer") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 20.dp, bottom = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 4.dp,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clickable {
+                                scope.launch { listState.animateScrollToItem(0) }
+                            }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.LocalFlorist,
+                                contentDescription = "Rewind to root",
+                                tint = budColor
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "End of branch • Rewind to root",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+
+    // Lightbox
+    lightboxStartIndex?.let { startIdx ->
+        if (activeAlbum != null) {
+            LightboxDialog(
+                albumTitle = activeAlbum.album.title,
+                moments = activeAlbum.moments,
+                initialIndex = startIdx,
+                onDismiss = { lightboxStartIndex = null },
+                onSaveEdit = onUpdateMoment
+            )
+        }
+    }
+
+    // Add Moment Dialog
+    if (showAddMomentDialog) {
+        AddMomentDialog(
+            onDismiss = { showAddMomentDialog = false },
+            onConfirm = { title, meta, story, uri ->
+                onAddMoment(title, meta, story, uri)
+                showAddMomentDialog = false
+            }
+        )
+    }
+
+    // New Album Dialog
+    if (showNewAlbumDialog) {
+        NewAlbumDialog(
+            onDismiss = { showNewAlbumDialog = false },
+            onConfirm = { title, loc, season, uris ->
+                onCreateAlbum(title, loc, season, uris)
+                showNewAlbumDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun FloatingBotanicalTopBar(
+    albums: List<AlbumWithMoments>,
+    activeAlbumId: String?,
+    isNightGarden: Boolean,
+    onSelectAlbum: (String) -> Unit,
+    onOpenNewAlbum: () -> Unit,
+    onOpenAddMoment: () -> Unit,
+    onToggleTheme: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+            tonalElevation = 4.dp,
+            shadowElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), CircleShape)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Spa,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(albums, key = { it.album.id }) { item ->
+                        val selected = item.album.id == activeAlbumId
+                        Surface(
+                            shape = CircleShape,
+                            color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            modifier = Modifier.clickable { onSelectAlbum(item.album.id) }
+                        ) {
+                            Text(
+                                text = item.album.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                IconButton(onClick = onOpenNewAlbum, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Rounded.CreateNewFolder, contentDescription = "New Album", modifier = Modifier.size(18.dp))
+                }
+
+                IconButton(
+                    onClick = onOpenAddMoment,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.tertiary)
+                ) {
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = "Add Moment",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                IconButton(onClick = onToggleTheme, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = if (isNightGarden) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                        contentDescription = "Toggle theme",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumHeroHeader(album: AlbumWithMoments, budColor: Color) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.LocationOn,
+                contentDescription = null,
+                tint = budColor,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = "${album.album.location} • ${album.album.season}".uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = album.album.title,
+            style = MaterialTheme.typography.displaySmall,
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = album.album.subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Text(
+            text = "Scroll down to grow the vine",
+            style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
+            color = budColor
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .size(12.dp)
+                .clip(CircleShape)
+                .background(budColor)
+        )
+    }
+}
+
+@Composable
+private fun CreeperTimelineRow(
+    index: Int,
+    moment: MomentEntity,
+    photoOnRight: Boolean,
+    isLast: Boolean,
+    vineColor: Color,
+    leafColor: Color,
+    budColor: Color,
+    bgColor: Color,
+    onPhotoClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(210.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Left Column
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = if (photoOnRight) Alignment.CenterEnd else Alignment.Center
+        ) {
+            if (photoOnRight) {
+                MomentLabelBlock(
+                    index = index,
+                    moment = moment,
+                    alignEnd = true
+                )
+            } else {
+                PhotoPrintCard(
+                    moment = moment,
+                    tiltDeg = -1.4f,
+                    onClick = onPhotoClick
+                )
+            }
+        }
+
+        // Center Creeper Vine Segment
+        CreeperVineSegment(
+            index = index,
+            photoOnRight = photoOnRight,
+            vineColor = vineColor,
+            leafColor = leafColor,
+            budColor = budColor,
+            bgColor = bgColor,
+            isLast = isLast,
+            modifier = Modifier
+                .width(46.dp)
+                .height(210.dp)
+        )
+
+        // Right Column
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = if (photoOnRight) Alignment.Center else Alignment.CenterStart
+        ) {
+            if (photoOnRight) {
+                PhotoPrintCard(
+                    moment = moment,
+                    tiltDeg = 1.4f,
+                    onClick = onPhotoClick
+                )
+            } else {
+                MomentLabelBlock(
+                    index = index,
+                    moment = moment,
+                    alignEnd = false
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MomentLabelBlock(
+    index: Int,
+    moment: MomentEntity,
+    alignEnd: Boolean
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp),
+        horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start
+    ) {
+        Text(
+            text = "LEAF ${String.format("%02d", index + 1)}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.secondary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = moment.meta,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = moment.title,
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun PhotoPrintCard(
+    moment: MomentEntity,
+    tiltDeg: Float,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .rotate(tiltDeg)
+            .shadow(8.dp, RoundedCornerShape(16.dp))
+            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(modifier = Modifier.padding(8.dp)) {
+            AsyncImage(
+                model = moment.imageUri,
+                contentDescription = moment.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(4f / 3f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = moment.meta,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = Icons.Rounded.OpenInFull,
+                    contentDescription = "Inspect",
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+        }
+    }
+}
