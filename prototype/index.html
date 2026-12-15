@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#FBF9F5" />
+  <title>Moments — Creeper Album Viewer</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="viewport-bg">
+    <div id="appShell" class="app-shell">
+      <!-- Top App Bar -->
+      <header class="top-bar">
+        <div class="brand">
+          <span class="brand-sprout" aria-hidden="true">
+            <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+              <path d="M14 25C14 17 14 11 14 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+              <path d="M14 16C9 16 6 12.5 6 8.5C10 8.5 13.5 11.5 14 16Z" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+              <path d="M14 11C18.5 11 22 8 22 4C18 4 14.5 6.8 14 11Z" fill="currentColor" fill-opacity="0.35" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <div>
+            <h1 class="brand-title">Moments</h1>
+            <p id="albumStats" class="brand-subtitle">Loading vine...</p>
+          </div>
+        </div>
+
+        <div class="top-actions">
+          <button id="searchToggleBtn" class="icon-btn" type="button" aria-label="Search moments" title="Search">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="7"/>
+              <path d="m20 20-3.5-3.5"/>
+            </svg>
+          </button>
+          <button id="sortToggleBtn" class="icon-btn" type="button" aria-label="Toggle sort order" title="Newest first">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 4v16"/>
+              <path d="m7 9 5-5 5 5"/>
+            </svg>
+          </button>
+          <button id="themeToggleBtn" class="icon-btn" type="button" aria-label="Toggle dark mode" title="Switch theme">
+            <svg class="icon-sun" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+            </svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Search & Filter Strip -->
+      <section class="controls-strip">
+        <div id="searchBarWrap" class="search-wrap" hidden>
+          <input
+            id="searchInput"
+            class="search-input"
+            type="search"
+            placeholder="Search titles, places, memories..."
+            aria-label="Search albums"
+          />
+          <button id="clearSearchBtn" class="clear-search-btn" type="button" aria-label="Clear search" hidden>&times;</button>
+        </div>
+        <div id="filterChips" class="filter-chips" role="tablist" aria-label="Filter albums">
+          <!-- Populated dynamically -->
+        </div>
+      </section>
+
+      <!-- Main Creeper Vine Timeline -->
+      <main id="mainScroll" class="main-scroll">
+        <div id="timelineContainer" class="timeline-container">
+          <!-- Dynamic SVG Creeper Vine -->
+          <svg id="vineSvg" class="vine-svg" aria-hidden="true"></svg>
+
+          <!-- Top Vine Sprout -->
+          <div class="vine-cap vine-cap--top" aria-hidden="true">
+            <span class="vine-cap-dot"></span>
+            <span class="vine-cap-label">Latest</span>
+          </div>
+
+          <!-- Alternating Rows -->
+          <div id="timelineList" class="timeline-list"></div>
+
+          <!-- Bottom Vine Root -->
+          <div id="vineBottomCap" class="vine-cap vine-cap--bottom" aria-hidden="true">
+            <span class="vine-cap-dot"></span>
+            <span class="vine-cap-label">Roots</span>
+          </div>
+        </div>
+
+        <!-- Empty State -->
+        <div id="emptyState" class="empty-state" hidden>
+          <div class="empty-icon" aria-hidden="true">🌿</div>
+          <h2>No moments along this branch</h2>
+          <p>Try clearing your filter or plant a new album on the creeper.</p>
+          <button id="resetFiltersBtn" class="btn btn-secondary" type="button">Show all moments</button>
+        </div>
+      </main>
+
+      <!-- Floating Add Moment Button -->
+      <button id="addMomentBtn" class="fab" type="button" aria-label="Add new moment album" title="Plant a Moment">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+          <path d="M12 5v14M5 12h14"/>
+        </svg>
+      </button>
+
+      <!-- Album Detail Modal / Sheet -->
+      <div id="albumModal" class="sheet-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="albumDetailTitle">
+        <div class="sheet-panel">
+          <header class="sheet-header">
+            <button id="closeAlbumBtn" class="icon-btn" type="button" aria-label="Back to vine">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m15 18-6-6 6-6"/>
+              </svg>
+            </button>
+            <div class="sheet-header-actions">
+              <label class="icon-btn file-btn" title="Add photos to album" aria-label="Add photos to album">
+                <input id="addPhotosInput" type="file" accept="image/*" multiple hidden />
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="18" height="18" rx="4"/>
+                  <path d="M12 8v8M8 12h8"/>
+                </svg>
+              </label>
+              <button id="albumFavoriteBtn" class="icon-btn" type="button" aria-label="Toggle favorite" title="Favorite">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+                </svg>
+              </button>
+              <button id="deleteAlbumBtn" class="icon-btn icon-btn--danger" type="button" aria-label="Delete album" title="Delete album">
+                <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>
+                </svg>
+              </button>
+            </div>
+          </header>
+
+          <div class="sheet-body">
+            <div class="album-hero">
+              <div class="album-meta-pills">
+                <span id="albumDetailDate" class="pill pill--date"></span>
+                <span id="albumDetailLocation" class="pill pill--location"></span>
+                <span id="albumDetailTag" class="pill pill--tag"></span>
+              </div>
+              <h2 id="albumDetailTitle" class="album-detail-title"></h2>
+              <p id="albumDetailStory" class="album-detail-story"></p>
+            </div>
+
+            <div class="album-grid-header">
+              <span id="albumPhotoCount" class="album-photo-count"></span>
+            </div>
+
+            <div id="albumPhotoGrid" class="photo-grid"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Create Moment Modal -->
+      <div id="createModal" class="dialog-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="createModalTitle">
+        <div class="dialog-card">
+          <header class="dialog-header">
+            <h2 id="createModalTitle">Plant a New Moment</h2>
+            <button id="closeCreateBtn" class="icon-btn" type="button" aria-label="Close">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <path d="M18 6 6 18M6 6l12 12"/>
+              </svg>
+            </button>
+          </header>
+
+          <form id="createMomentForm" class="create-form">
+            <label class="field">
+              <span>Album Title</span>
+              <input id="momentTitleInput" type="text" required maxlength="60" placeholder="e.g. Weekend in the Redwoods" />
+            </label>
+
+            <div class="field-row">
+              <label class="field">
+                <span>Date</span>
+                <input id="momentDateInput" type="date" required />
+              </label>
+              <label class="field">
+                <span>Tag</span>
+                <select id="momentTagInput">
+                  <option value="Travel">Travel</option>
+                  <option value="Nature">Nature</option>
+                  <option value="Cozy">Cozy</option>
+                  <option value="Friends">Friends</option>
+                  <option value="City">City</option>
+                </select>
+              </label>
+            </div>
+
+            <label class="field">
+              <span>Location / Subtitle</span>
+              <input id="momentLocationInput" type="text" maxlength="48" placeholder="e.g. Muir Woods, CA" />
+            </label>
+
+            <label class="field">
+              <span>Memory Note</span>
+              <textarea id="momentStoryInput" rows="2" maxlength="240" placeholder="A short note about this moment..."></textarea>
+            </label>
+
+            <div class="field">
+              <span>Photos (optional — defaults to a botanical cover)</span>
+              <label class="upload-zone">
+                <input id="momentPhotosInput" type="file" accept="image/*" multiple hidden />
+                <span class="upload-zone-text">Tap to pick photos from your device</span>
+              </label>
+              <div id="uploadPreviewStrip" class="upload-preview-strip" hidden></div>
+            </div>
+
+            <div class="dialog-footer">
+              <button id="cancelCreateBtn" class="btn btn-secondary" type="button">Cancel</button>
+              <button class="btn btn-primary" type="submit">Grow on Vine</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- Full-Screen Photo Lightbox -->
+      <div id="lightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-label="Photo viewer">
+        <header class="lightbox-bar">
+          <span id="lightboxCounter" class="lightbox-counter">1 / 1</span>
+          <div class="lightbox-actions">
+            <button id="lightboxZoomBtn" class="icon-btn icon-btn--light" type="button" aria-label="Toggle zoom" title="Zoom">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7"/>
+                <path d="m20 20-3.5-3.5M11 8v6M8 11h6"/>
+              </svg>
+            </button>
+            <button id="closeLightboxBtn" class="icon-btn icon-btn--light" type="button" aria-label="Close photo">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <path d="M18 6 6 18M6 6l12 12"/>
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <div id="lightboxStage" class="lightbox-stage">
+          <button id="lightboxPrevBtn" class="lightbox-nav lightbox-nav--prev" type="button" aria-label="Previous photo">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m15 18-6-6 6-6"/>
+            </svg>
+          </button>
+          <img id="lightboxImg" class="lightbox-img" alt="" />
+          <button id="lightboxNextBtn" class="lightbox-nav lightbox-nav--next" type="button" aria-label="Next photo">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m9 18 6-6-6-6"/>
+            </svg>
+          </button>
+        </div>
+
+        <footer class="lightbox-footer">
+          <p id="lightboxCaption" class="lightbox-caption"></p>
+          <span id="lightboxSub" class="lightbox-sub"></span>
+        </footer>
+      </div>
+    </div>
+  </div>
+
+  <script src="art.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
