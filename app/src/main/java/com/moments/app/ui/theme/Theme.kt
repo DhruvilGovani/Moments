@@ -6,12 +6,13 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.googlefonts.Font
-import androidx.compose.ui.text.googlefonts.GoogleFont
 import androidx.compose.ui.unit.sp
 import com.moments.app.R
 
@@ -35,34 +36,73 @@ object MomentsPalette {
     val GoldLeaf = Color(0xFFD8B878)
 }
 
-private val GoogleFontProvider = GoogleFont.Provider(
-    providerAuthority = "com.google.android.gms.fonts",
-    providerPackage = "com.google.android.gms",
-    certificates = R.array.com_google_android_gms_fonts_certs
-)
-
-private val CormorantFont = GoogleFont("Cormorant Garamond")
-private val CaveatFont = GoogleFont("Caveat")
-private val JakartaFont = GoogleFont("Plus Jakarta Sans")
-
+@OptIn(ExperimentalTextApi::class)
 val CormorantSerif = FontFamily(
-    Font(googleFont = CormorantFont, fontProvider = GoogleFontProvider, weight = FontWeight.Normal),
-    Font(googleFont = CormorantFont, fontProvider = GoogleFontProvider, weight = FontWeight.Medium),
-    Font(googleFont = CormorantFont, fontProvider = GoogleFontProvider, weight = FontWeight.SemiBold),
-    Font(googleFont = CormorantFont, fontProvider = GoogleFontProvider, weight = FontWeight.Normal, style = FontStyle.Italic),
-    Font(googleFont = CormorantFont, fontProvider = GoogleFontProvider, weight = FontWeight.SemiBold, style = FontStyle.Italic)
+    Font(
+        resId = R.font.cormorant_garamond,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))
+    ),
+    Font(
+        resId = R.font.cormorant_garamond,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))
+    ),
+    Font(
+        resId = R.font.cormorant_garamond,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    ),
+    Font(
+        resId = R.font.cormorant_garamond_italic,
+        weight = FontWeight.Normal,
+        style = FontStyle.Italic,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))
+    ),
+    Font(
+        resId = R.font.cormorant_garamond_italic,
+        weight = FontWeight.SemiBold,
+        style = FontStyle.Italic,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    )
 )
 
+@OptIn(ExperimentalTextApi::class)
 val CaveatHand = FontFamily(
-    Font(googleFont = CaveatFont, fontProvider = GoogleFontProvider, weight = FontWeight.Medium),
-    Font(googleFont = CaveatFont, fontProvider = GoogleFontProvider, weight = FontWeight.SemiBold)
+    Font(
+        resId = R.font.caveat,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))
+    ),
+    Font(
+        resId = R.font.caveat,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    )
 )
 
+@OptIn(ExperimentalTextApi::class)
 val JakartaSans = FontFamily(
-    Font(googleFont = JakartaFont, fontProvider = GoogleFontProvider, weight = FontWeight.Light),
-    Font(googleFont = JakartaFont, fontProvider = GoogleFontProvider, weight = FontWeight.Normal),
-    Font(googleFont = JakartaFont, fontProvider = GoogleFontProvider, weight = FontWeight.Medium),
-    Font(googleFont = JakartaFont, fontProvider = GoogleFontProvider, weight = FontWeight.SemiBold)
+    Font(
+        resId = R.font.plus_jakarta_sans,
+        weight = FontWeight.Light,
+        variationSettings = FontVariation.Settings(FontVariation.weight(300))
+    ),
+    Font(
+        resId = R.font.plus_jakarta_sans,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))
+    ),
+    Font(
+        resId = R.font.plus_jakarta_sans,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))
+    ),
+    Font(
+        resId = R.font.plus_jakarta_sans,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    )
 )
 
 private val LightColors = lightColorScheme(
@@ -95,8 +135,8 @@ private val MomentsTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = CormorantSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 42.sp,
-        lineHeight = 44.sp,
+        fontSize = 44.sp,
+        lineHeight = 46.sp,
         letterSpacing = (-0.5).sp
     ),
     headlineSmall = TextStyle(

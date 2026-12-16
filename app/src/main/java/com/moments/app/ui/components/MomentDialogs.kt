@@ -27,7 +27,9 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Eco
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -35,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -286,7 +289,7 @@ fun AddMomentDialog(
                             tint = MaterialTheme.colorScheme.secondary
                         )
                         Text(
-                            text = if (selectedUri != null) "Photo selected" else "Pick photo from device (optional)",
+                            text = if (selectedUri != null) "Photo selected" else "Pick photo from device *",
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -323,10 +326,11 @@ fun AddMomentDialog(
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                     Button(
                         onClick = {
-                            if (title.isNotBlank()) {
+                            if (title.isNotBlank() && selectedUri != null) {
                                 onConfirm(title, meta, story, selectedUri)
                             }
                         },
+                        enabled = title.isNotBlank() && selectedUri != null,
                         shape = CircleShape
                     ) {
                         Text("Sprout Branch")
@@ -431,6 +435,79 @@ fun NewAlbumDialog(
                         shape = CircleShape
                     ) {
                         Text("Create Vine")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsDialog(
+    isNightGarden: Boolean,
+    onToggleNightGarden: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = "MOMENTS SETTINGS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Text("Garden Preferences", style = MaterialTheme.typography.headlineSmall)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isNightGarden) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary
+                        )
+                        Column {
+                            Text("Night Garden Mode", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = if (isNightGarden) "Moody forest dark theme" else "Warm archival paper",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = isNightGarden,
+                        onCheckedChange = { onToggleNightGarden() }
+                    )
+                }
+
+                Text(
+                    text = "Moments v1.0 • Open-source botanical creeper album viewer.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Button(onClick = onDismiss, shape = CircleShape) {
+                        Text("Done")
                     }
                 }
             }

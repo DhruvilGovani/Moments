@@ -55,7 +55,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.compose.ui:ui-text-google-fonts")
 
     // Frosted glass backdrop blur (backdrop-filter parity)
     implementation("dev.chrisbanes.haze:haze:1.1.1")
