@@ -1,6 +1,7 @@
 package com.moments.app.ui
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -31,12 +32,13 @@ data class MomentsUiState(
 }
 
 class MomentsViewModel(application: Application) : AndroidViewModel(application) {
+    private val prefs = application.getSharedPreferences("moments_prefs", Context.MODE_PRIVATE)
     private val dao = MomentsDatabase.getInstance(application).momentDao()
 
-    private val activeAlbumId = MutableStateFlow("")
-    private val isNightGarden = MutableStateFlow(false)
-    private val showHiddenBoxes = MutableStateFlow(false)
-    private val hideSystemNavBar = MutableStateFlow(false)
+    private val activeAlbumId = MutableStateFlow(prefs.getString(KEY_ACTIVE_ALBUM, "") ?: "")
+    private val isNightGarden = MutableStateFlow(prefs.getBoolean(KEY_NIGHT_GARDEN, false))
+    private val showHiddenBoxes = MutableStateFlow(prefs.getBoolean(KEY_SHOW_HIDDEN, false))
+    private val hideSystemNavBar = MutableStateFlow(prefs.getBoolean(KEY_HIDE_NAV_BAR, false))
 
     val uiState: StateFlow<MomentsUiState> = combine(
         dao.observeAllAlbums(),
@@ -58,48 +60,75 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = MomentsUiState()
+        initialValue = MomentsUiState(
+            activeAlbumId = activeAlbumId.value,
+            isNightGarden = isNightGarden.value,
+            showHiddenBoxes = showHiddenBoxes.value,
+            hideSystemNavBar = hideSystemNavBar.value
+        )
     )
 
     fun selectAlbum(id: String) {
         activeAlbumId.value = id
+        prefs.edit().putString(KEY_ACTIVE_ALBUM, id).apply()
     }
 
     fun toggleNightGarden() {
-        isNightGarden.value = !isNightGarden.value
+        val next = !isNightGarden.value
+        isNightGarden.value = next
+        prefs.edit().putBoolean(KEY_NIGHT_GARDEN, next).apply()
     }
 
     fun toggleShowHiddenBoxes() {
-        showHiddenBoxes.value = !showHiddenBoxes.value
+        val next = !showHiddenBoxes.value
+        showHiddenBoxes.value = next
+        prefs.edit().putBoolean(KEY_SHOW_HIDDEN, next).apply()
     }
 
     fun toggleHideSystemNavBar() {
-        hideSystemNavBar.value = !hideSystemNavBar.value
+        val next = !hideSystemNavBar.value
+        hideSystemNavBar.value = next
+        prefs.edit().putBoolean(KEY_HIDE_NAV_BAR, next).apply()
     }
 
-    fun addMoment(title: String, dateOverride: String, timeOverride: String, story: String, photoUri: Uri?) {
+    fun addMoments(
+        title: String,
+        dateOverride: String,
+        timeOverride: String,
+        story: String,
+        photoUris: List<Uri>
+    ) {
         val current = uiState.value.activeAlbum ?: return
-        val uri = photoUri ?: return
-        persistUriPermission(uri)
+        if (photoUris.isEmpty()) return
 
         viewModelScope.launch {
-            val meta = withContext(Dispatchers.IO) {
-                PhotoMetadataReader.read(getApplication(), uri)
+            val baseOrder = (current.moments.maxOfOrNull { it.sortOrder } ?: -1) + 1
+            val cleanTitle = title.trim()
+            val now = System.currentTimeMillis()
+
+            val newMoments = withContext(Dispatchers.IO) {
+                photoUris.mapIndexed { idx, uri ->
+                    persistUriPermission(uri)
+                    val meta = PhotoMetadataReader.read(getApplication(), uri)
+                    val resolvedTitle = when {
+                        cleanTitle.isEmpty() -> "Moment ${baseOrder + idx + 1}"
+                        photoUris.size == 1 -> cleanTitle
+                        else -> "$cleanTitle ${idx + 1}"
+                    }
+                    MomentEntity(
+                        id = "m-$now-$idx",
+                        albumId = current.album.id,
+                        title = resolvedTitle,
+                        dateLabel = dateOverride.trim().ifEmpty { meta.dateLabel },
+                        timeLabel = timeOverride.trim().ifEmpty { meta.timeLabel },
+                        aspectRatio = meta.aspectRatio,
+                        story = story.trim(),
+                        imageUri = uri.toString(),
+                        sortOrder = baseOrder + idx
+                    )
+                }
             }
-            val nextOrder = (current.moments.maxOfOrNull { it.sortOrder } ?: -1) + 1
-            dao.insertMoment(
-                MomentEntity(
-                    id = "m-${System.currentTimeMillis()}",
-                    albumId = current.album.id,
-                    title = title.trim(),
-                    dateLabel = dateOverride.trim().ifEmpty { meta.dateLabel },
-                    timeLabel = timeOverride.trim().ifEmpty { meta.timeLabel },
-                    aspectRatio = meta.aspectRatio,
-                    story = story.trim(),
-                    imageUri = uri.toString(),
-                    sortOrder = nextOrder
-                )
-            )
+            dao.insertMoments(newMoments)
         }
     }
 
@@ -107,7 +136,8 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
 
-        val albumId = "album-${System.currentTimeMillis()}"
+        val now = System.currentTimeMillis()
+        val albumId = "album-$now"
         val cleanLoc = location.trim().ifEmpty { "Personal Journal" }
         val cleanSeason = season.trim().ifEmpty { "2026" }
 
@@ -127,7 +157,7 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
                     persistUriPermission(uri)
                     val meta = PhotoMetadataReader.read(getApplication(), uri)
                     MomentEntity(
-                        id = "custom-${System.currentTimeMillis()}-$idx",
+                        id = "custom-$now-$idx",
                         albumId = albumId,
                         title = "Moment ${idx + 1}",
                         dateLabel = meta.dateLabel,
@@ -143,7 +173,7 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             if (moments.isNotEmpty()) {
                 dao.insertMoments(moments)
             }
-            activeAlbumId.value = albumId
+            selectAlbum(albumId)
         }
     }
 
@@ -176,7 +206,7 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             dao.deleteAlbum(album)
             if (activeAlbumId.value == album.id) {
-                activeAlbumId.value = ""
+                selectAlbum("")
             }
         }
     }
@@ -201,5 +231,12 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         } catch (_: SecurityException) {
             // Photo Picker URIs may already be granted transiently
         }
+    }
+
+    companion object {
+        private const val KEY_ACTIVE_ALBUM = "active_album_id"
+        private const val KEY_NIGHT_GARDEN = "night_garden"
+        private const val KEY_SHOW_HIDDEN = "show_hidden_boxes"
+        private const val KEY_HIDE_NAV_BAR = "hide_system_nav_bar"
     }
 }

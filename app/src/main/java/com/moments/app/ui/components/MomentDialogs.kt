@@ -273,18 +273,18 @@ fun LightboxDialog(
 @Composable
 fun AddMomentDialog(
     onDismiss: () -> Unit,
-    onConfirm: (title: String, dateOverride: String, timeOverride: String, story: String, photoUri: Uri?) -> Unit
+    onConfirm: (title: String, dateOverride: String, timeOverride: String, story: String, photoUris: List<Uri>) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
     var dateOverride by remember { mutableStateOf("") }
     var timeOverride by remember { mutableStateOf("") }
     var story by remember { mutableStateOf("") }
-    var selectedUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
 
     val picker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) selectedUri = uri
+        contract = ActivityResultContracts.PickMultipleVisualMedia()
+    ) { uris ->
+        if (uris.isNotEmpty()) selectedUris = uris
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -300,7 +300,7 @@ fun AddMomentDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("Sprout New Branch", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-                Text("Add a Moment", style = MaterialTheme.typography.headlineSmall)
+                Text("Add Moments", style = MaterialTheme.typography.headlineSmall)
 
                 Box(
                     modifier = Modifier
@@ -320,7 +320,11 @@ fun AddMomentDialog(
                             tint = MaterialTheme.colorScheme.secondary
                         )
                         Text(
-                            text = if (selectedUri != null) "Photo selected" else "Pick photo from device *",
+                            text = when (selectedUris.size) {
+                                0 -> "Pick photos from device *"
+                                1 -> "1 photo selected"
+                                else -> "${selectedUris.size} photos selected"
+                            },
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -328,8 +332,8 @@ fun AddMomentDialog(
 
                 OutlinedTextField(
                     value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Title *") },
+                    onValueChange = { if (it.length <= 25) title = it },
+                    label = { Text("Title (optional for multi-add)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -368,14 +372,14 @@ fun AddMomentDialog(
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                     Button(
                         onClick = {
-                            if (title.isNotBlank() && selectedUri != null) {
-                                onConfirm(title, dateOverride, timeOverride, story, selectedUri)
+                            if (selectedUris.isNotEmpty()) {
+                                onConfirm(title, dateOverride, timeOverride, story, selectedUris)
                             }
                         },
-                        enabled = title.isNotBlank() && selectedUri != null,
+                        enabled = selectedUris.isNotEmpty(),
                         shape = CircleShape
                     ) {
-                        Text("Sprout Branch")
+                        Text(if (selectedUris.size > 1) "Sprout ${selectedUris.size}" else "Sprout Branch")
                     }
                 }
             }
@@ -394,7 +398,7 @@ fun NewAlbumDialog(
     var selectedUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
 
     val multiPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(20)
+        contract = ActivityResultContracts.PickMultipleVisualMedia()
     ) { uris ->
         if (uris.isNotEmpty()) selectedUris = uris
     }

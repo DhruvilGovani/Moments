@@ -173,7 +173,7 @@ fun MomentsScreen(
     onToggleNightGarden: () -> Unit,
     onToggleShowHiddenBoxes: () -> Unit,
     onToggleHideSystemNavBar: () -> Unit,
-    onAddMoment: (String, String, String, String, Uri?) -> Unit,
+    onAddMoments: (String, String, String, String, List<Uri>) -> Unit,
     onCreateAlbum: (String, String, String, List<Uri>) -> Unit,
     onUpdateMoment: (MomentEntity, String, String, String, String) -> Unit,
     onUpdateAlbum: (AlbumEntity) -> Unit,
@@ -324,7 +324,8 @@ fun MomentsScreen(
                         // Compact Alternating Creeper Vine Nodes
                         itemsIndexed(
                             items = activeAlbum.moments,
-                            key = { _, moment -> moment.id }
+                            key = { _, moment -> moment.id },
+                            contentType = { _, _ -> "moment_row" }
                         ) { idx, moment ->
                             val photoOnRight = idx % 2 == 0
                             CreeperTimelineRow(
@@ -561,8 +562,8 @@ fun MomentsScreen(
     if (showAddMomentDialog) {
         AddMomentDialog(
             onDismiss = { showAddMomentDialog = false },
-            onConfirm = { title, dateOverride, timeOverride, story, uri ->
-                onAddMoment(title, dateOverride, timeOverride, story, uri)
+            onConfirm = { title, dateOverride, timeOverride, story, uris ->
+                onAddMoments(title, dateOverride, timeOverride, story, uris)
                 showAddMomentDialog = false
             }
         )

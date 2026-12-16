@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
                     onToggleNightGarden = viewModel::toggleNightGarden,
                     onToggleShowHiddenBoxes = viewModel::toggleShowHiddenBoxes,
                     onToggleHideSystemNavBar = viewModel::toggleHideSystemNavBar,
-                    onAddMoment = viewModel::addMoment,
+                    onAddMoments = viewModel::addMoments,
                     onCreateAlbum = viewModel::createAlbum,
                     onUpdateMoment = viewModel::updateMoment,
                     onUpdateAlbum = viewModel::updateAlbum,
