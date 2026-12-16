@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Eco
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -63,6 +64,7 @@ fun AlbumsScreen(
     activeAlbumId: String?,
     isNightGarden: Boolean,
     onSelectAlbum: (String) -> Unit,
+    onEditAlbum: (AlbumWithMoments) -> Unit,
     onBack: () -> Unit,
     onNewAlbum: () -> Unit
 ) {
@@ -179,7 +181,8 @@ fun AlbumsScreen(
                         item = item,
                         isSelected = isSelected,
                         budColor = budColor,
-                        onClick = { onSelectAlbum(item.album.id) }
+                        onClick = { onSelectAlbum(item.album.id) },
+                        onEditClick = { onEditAlbum(item) }
                     )
                 }
             }
@@ -193,9 +196,10 @@ private fun HerbariumAlbumCard(
     item: AlbumWithMoments,
     isSelected: Boolean,
     budColor: Color,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onEditClick: () -> Unit
 ) {
-    val coverUri = item.moments.firstOrNull()?.imageUri
+    val coverUri = item.album.coverUri ?: item.moments.firstOrNull()?.imageUri
     val tilt = if (item.album.id.hashCode() % 2 == 0) -0.9f else 0.9f
 
     Surface(
@@ -262,6 +266,25 @@ private fun HerbariumAlbumCard(
                             .align(Alignment.TopEnd)
                             .padding(6.dp)
                             .size(18.dp)
+                    )
+                }
+
+                // Edit album button
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.56f))
+                        .clickable(onClick = onEditClick),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Edit album",
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }

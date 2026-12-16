@@ -14,6 +14,7 @@ data class AlbumEntity(
     val location: String,
     val season: String,
     val subtitle: String,
+    val coverUri: String? = null,
     val showLocationPin: Boolean = true,
     val showLocation: Boolean = true,
     val showSeason: Boolean = true,

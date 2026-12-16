@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -28,7 +31,9 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Eco
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -37,6 +42,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -60,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.moments.app.data.AlbumEntity
+import com.moments.app.data.AlbumWithMoments
 import com.moments.app.data.MomentEntity
 import com.moments.app.ui.theme.MomentsPalette
 import kotlinx.coroutines.launch
@@ -480,8 +488,10 @@ fun NewAlbumDialog(
 fun SettingsDialog(
     isNightGarden: Boolean,
     showHiddenBoxes: Boolean,
+    hideSystemNavBar: Boolean,
     onToggleNightGarden: () -> Unit,
     onToggleShowHiddenBoxes: () -> Unit,
+    onToggleHideSystemNavBar: () -> Unit,
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
@@ -560,6 +570,36 @@ fun SettingsDialog(
                     Switch(
                         checked = showHiddenBoxes,
                         onCheckedChange = { onToggleShowHiddenBoxes() }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fullscreen,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                        Column {
+                            Text("Hide Android Nav Bar", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Immersive edge-to-edge browsing",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = hideSystemNavBar,
+                        onCheckedChange = { onToggleHideSystemNavBar() }
                     )
                 }
 
@@ -655,6 +695,184 @@ fun EditBoxDialog(
                         shape = CircleShape
                     ) {
                         Text("Save")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EditAlbumDialog(
+    albumWithMoments: AlbumWithMoments,
+    onSave: (AlbumEntity) -> Unit,
+    onPickDeviceCover: (AlbumEntity, Uri) -> Unit,
+    onDelete: (AlbumEntity) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val album = albumWithMoments.album
+    var title by remember(album.id) { mutableStateOf(album.title) }
+    var location by remember(album.id) { mutableStateOf(album.location) }
+    var season by remember(album.id) { mutableStateOf(album.season) }
+    var subtitle by remember(album.id) { mutableStateOf(album.subtitle) }
+    var selectedCover by remember(album.id) { mutableStateOf(album.coverUri) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    val coverPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            selectedCover = uri.toString()
+            onPickDeviceCover(album, uri)
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "EDIT HERBARIUM ALBUM",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { if (it.length <= 25) title = it },
+                    label = { Text("Album Name (${title.length}/25)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = location,
+                        onValueChange = { if (it.length <= 25) location = it },
+                        label = { Text("Location") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = season,
+                        onValueChange = { if (it.length <= 16) season = it },
+                        label = { Text("Season") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                OutlinedTextField(
+                    value = subtitle,
+                    onValueChange = { if (it.length <= 90) subtitle = it },
+                    label = { Text("2-Line Description") },
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Cover Page Picker
+                Text(
+                    text = "COVER PAGE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                                .clickable {
+                                    coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddPhotoAlternate,
+                                contentDescription = "Pick cover from device",
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                    items(albumWithMoments.moments, key = { it.id }) { moment ->
+                        val isCover = (selectedCover ?: albumWithMoments.moments.firstOrNull()?.imageUri) == moment.imageUri
+                        AsyncImage(
+                            model = moment.imageUri,
+                            contentDescription = moment.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(
+                                    width = if (isCover) 2.2.dp else 1.dp,
+                                    color = if (isCover) MaterialTheme.colorScheme.tertiary else Color.Transparent,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable { selectedCover = moment.imageUri }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            if (!confirmDelete) {
+                                confirmDelete = true
+                            } else {
+                                onDelete(album)
+                                onDismiss()
+                            }
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        shape = CircleShape
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(if (confirmDelete) "Confirm?" else "Delete")
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = onDismiss) { Text("Cancel") }
+                        Button(
+                            onClick = {
+                                if (title.isNotBlank()) {
+                                    onSave(
+                                        album.copy(
+                                            title = title.trim(),
+                                            location = location.trim().ifEmpty { "Personal Journal" },
+                                            season = season.trim().ifEmpty { "2026" },
+                                            subtitle = subtitle.trim(),
+                                            coverUri = selectedCover
+                                        )
+                                    )
+                                    onDismiss()
+                                }
+                            },
+                            shape = CircleShape
+                        ) {
+                            Text("Save")
+                        }
                     }
                 }
             }

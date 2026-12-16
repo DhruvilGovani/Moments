@@ -84,6 +84,7 @@ import com.moments.app.data.MomentEntity
 import com.moments.app.ui.components.AddMomentDialog
 import com.moments.app.ui.components.AlbumsScreen
 import com.moments.app.ui.components.CreeperVineSegment
+import com.moments.app.ui.components.EditAlbumDialog
 import com.moments.app.ui.components.EditBoxDialog
 import com.moments.app.ui.components.LightboxDialog
 import com.moments.app.ui.components.NewAlbumDialog
@@ -109,10 +110,13 @@ fun MomentsScreen(
     onSelectAlbum: (String) -> Unit,
     onToggleNightGarden: () -> Unit,
     onToggleShowHiddenBoxes: () -> Unit,
+    onToggleHideSystemNavBar: () -> Unit,
     onAddMoment: (String, String, String, String, Uri?) -> Unit,
     onCreateAlbum: (String, String, String, List<Uri>) -> Unit,
     onUpdateMoment: (MomentEntity, String, String, String, String) -> Unit,
     onUpdateAlbum: (AlbumEntity) -> Unit,
+    onDeleteAlbum: (AlbumEntity) -> Unit,
+    onSetAlbumCoverFromDevice: (AlbumEntity, Uri) -> Unit,
     onToggleMomentTitleVisibility: (MomentEntity) -> Unit
 ) {
     val activeAlbum = uiState.activeAlbum
@@ -121,36 +125,50 @@ fun MomentsScreen(
 
     val momentCount = activeAlbum?.moments?.size ?: 0
 
-    val scrubberState by remember(momentCount) {
+    // Continuous scroll-driven scrubber progress & smooth per-item focus weight (0f..1f)
+    val scrubberMetrics by remember(momentCount) {
         derivedStateOf {
-            if (momentCount <= 0) return@derivedStateOf 0 to 0f
+            if (momentCount <= 0) return@derivedStateOf emptyMap<Int, Pair<Float, Float>>()
 
             val layoutInfo = listState.layoutInfo
-            val visibleMoments = layoutInfo.visibleItemsInfo.filter { it.index in 1..momentCount }
+            val viewportHeight = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
+            val scrubberY = layoutInfo.viewportStartOffset + viewportHeight * 0.42f
 
-            val focusedIdx = when {
-                !listState.canScrollForward && momentCount > 0 -> momentCount - 1
-                listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 40 -> 0
-                visibleMoments.isNotEmpty() -> {
-                    val targetY = layoutInfo.viewportStartOffset +
-                        (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset) * 0.40f
-                    val closest = visibleMoments.minByOrNull { item ->
-                        abs((item.offset + item.size / 2f) - targetY)
+            val visibleByIdx = layoutInfo.visibleItemsInfo
+                .filter { it.index in 1..momentCount }
+                .associateBy { it.index - 1 }
+
+            val firstVisibleMomentIdx = visibleByIdx.keys.minOrNull() ?: 0
+            val lastVisibleMomentIdx = visibleByIdx.keys.maxOrNull() ?: 0
+
+            val map = HashMap<Int, Pair<Float, Float>>(momentCount)
+            for (i in 0 until momentCount) {
+                val itemInfo = visibleByIdx[i]
+                if (itemInfo == null) {
+                    val segProgress = when {
+                        i < firstVisibleMomentIdx -> 1f
+                        i > lastVisibleMomentIdx -> 0f
+                        else -> 0f
                     }
-                    ((closest?.index ?: 1) - 1).coerceIn(0, momentCount - 1)
-                }
-                else -> 0
-            }
+                    map[i] = segProgress to 0f
+                } else {
+                    val itemTop = itemInfo.offset.toFloat()
+                    val itemHeight = itemInfo.size.toFloat().coerceAtLeast(1f)
+                    val itemCenter = itemTop + itemHeight * 0.5f
 
-            val progress = ((focusedIdx + 0.55f) / momentCount.toFloat()).coerceIn(0.05f, 1f)
-            focusedIdx to progress
+                    val segProgress = ((scrubberY - itemTop) / itemHeight).coerceIn(0f, 1f)
+                    val dist = abs(itemCenter - scrubberY)
+                    val focusWeight = (1f - (dist / (itemHeight * 0.9f))).coerceIn(0f, 1f)
+
+                    map[i] = segProgress to focusWeight
+                }
+            }
+            map
         }
     }
 
-    val focusedIndex = scrubberState.first
-    val liveVineProgress = scrubberState.second
-
     var showMoreAlbumsScreen by remember { mutableStateOf(false) }
+    var editingHerbariumAlbum by remember { mutableStateOf<AlbumWithMoments?>(null) }
     var lightboxStartIndex by remember { mutableStateOf<Int?>(null) }
     var showAddMenu by remember { mutableStateOf(false) }
     var showAddMomentDialog by remember { mutableStateOf(false) }
@@ -181,6 +199,7 @@ fun MomentsScreen(
                 showMoreAlbumsScreen = false
                 scope.launch { listState.scrollToItem(0) }
             },
+            onEditAlbum = { albumItem -> editingHerbariumAlbum = albumItem },
             onBack = { showMoreAlbumsScreen = false },
             onNewAlbum = { showNewAlbumDialog = true }
         )
@@ -215,7 +234,7 @@ fun MomentsScreen(
                         state = listState,
                         contentPadding = PaddingValues(
                             top = statusTop + 44.dp,
-                            bottom = navBottom + 88.dp,
+                            bottom = navBottom + 260.dp,
                             start = 10.dp,
                             end = 10.dp
                         ),
@@ -251,18 +270,12 @@ fun MomentsScreen(
                             key = { _, moment -> moment.id }
                         ) { idx, moment ->
                             val photoOnRight = idx % 2 == 0
-                            val segStart = idx.toFloat() / activeAlbum.moments.size.toFloat()
-                            val segEnd = (idx + 1).toFloat() / activeAlbum.moments.size.toFloat()
-                            val segmentProgress = when {
-                                idx < focusedIndex -> 1f
-                                idx == focusedIndex -> 0.55f
-                                else -> ((liveVineProgress - segStart) / (segEnd - segStart)).coerceIn(0f, 1f)
-                            }
+                            val (segmentProgress, focusWeight) = scrubberMetrics[idx] ?: (0f to 0f)
                             CreeperTimelineRow(
                                 index = idx,
                                 moment = moment,
                                 photoOnRight = photoOnRight,
-                                isFocusedByScrubber = idx == focusedIndex,
+                                focusWeight = focusWeight,
                                 segmentProgress = segmentProgress,
                                 isLast = idx == activeAlbum.moments.lastIndex,
                                 showHiddenBoxes = uiState.showHiddenBoxes,
@@ -515,9 +528,22 @@ fun MomentsScreen(
         SettingsDialog(
             isNightGarden = uiState.isNightGarden,
             showHiddenBoxes = uiState.showHiddenBoxes,
+            hideSystemNavBar = uiState.hideSystemNavBar,
             onToggleNightGarden = onToggleNightGarden,
             onToggleShowHiddenBoxes = onToggleShowHiddenBoxes,
+            onToggleHideSystemNavBar = onToggleHideSystemNavBar,
             onDismiss = { showSettingsDialog = false }
+        )
+    }
+
+    // Edit Herbarium Album Dialog
+    editingHerbariumAlbum?.let { albumItem ->
+        EditAlbumDialog(
+            albumWithMoments = albumItem,
+            onSave = { updated -> onUpdateAlbum(updated) },
+            onPickDeviceCover = onSetAlbumCoverFromDevice,
+            onDelete = { toDelete -> onDeleteAlbum(toDelete) },
+            onDismiss = { editingHerbariumAlbum = null }
         )
     }
 }
@@ -854,7 +880,7 @@ private fun CreeperTimelineRow(
     index: Int,
     moment: MomentEntity,
     photoOnRight: Boolean,
-    isFocusedByScrubber: Boolean,
+    focusWeight: Float,
     segmentProgress: Float,
     isLast: Boolean,
     showHiddenBoxes: Boolean,
@@ -890,7 +916,7 @@ private fun CreeperTimelineRow(
                 PhotoPrintCard(
                     moment = moment,
                     tiltDeg = -1.2f,
-                    isUncropped = isFocusedByScrubber,
+                    focusWeight = focusWeight,
                     onClick = onPhotoClick
                 )
             }
@@ -917,7 +943,7 @@ private fun CreeperTimelineRow(
                 PhotoPrintCard(
                     moment = moment,
                     tiltDeg = 1.2f,
-                    isUncropped = isFocusedByScrubber,
+                    focusWeight = focusWeight,
                     onClick = onPhotoClick
                 )
             } else {
@@ -990,37 +1016,33 @@ private fun MomentLabelBlock(
 private fun PhotoPrintCard(
     moment: MomentEntity,
     tiltDeg: Float,
-    isUncropped: Boolean,
+    focusWeight: Float,
     onClick: () -> Unit
 ) {
-    val targetRatio = if (isUncropped) moment.aspectRatio.coerceIn(0.48f, 2.1f) else CROPPED_ASPECT_RATIO
+    val naturalRatio = moment.aspectRatio.coerceIn(0.48f, 2.1f)
+    val blendedRatio = CROPPED_ASPECT_RATIO + (naturalRatio - CROPPED_ASPECT_RATIO) * focusWeight
     val animatedRatio by animateFloatAsState(
-        targetValue = targetRatio,
+        targetValue = blendedRatio,
         animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = Spring.StiffnessMediumLow
+            dampingRatio = 0.78f,
+            stiffness = Spring.StiffnessMedium
         ),
         label = "uncropRatio"
     )
+    val isUncropped = focusWeight > 0.55f
 
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .fillMaxWidth()
-            .rotate(if (isUncropped) 0f else tiltDeg)
-            .shadow(if (isUncropped) 10.dp else 6.dp, RoundedCornerShape(14.dp))
+            .rotate(tiltDeg * (1f - focusWeight))
+            .shadow((6f + 4f * focusWeight).dp, RoundedCornerShape(14.dp))
             .border(
                 width = if (isUncropped) 1.4.dp else 1.dp,
                 color = if (isUncropped) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
                 else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
                 shape = RoundedCornerShape(14.dp)
-            )
-            .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = 0.75f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
             )
             .clickable(onClick = onClick)
     ) {

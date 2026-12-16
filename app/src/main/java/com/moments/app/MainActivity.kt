@@ -4,8 +4,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.moments.app.ui.MomentsScreen
 import com.moments.app.ui.MomentsViewModel
@@ -18,6 +23,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             val viewModel: MomentsViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsState()
+            val view = LocalView.current
+
+            LaunchedEffect(uiState.hideSystemNavBar) {
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (uiState.hideSystemNavBar) {
+                    controller.hide(WindowInsetsCompat.Type.navigationBars())
+                } else {
+                    controller.show(WindowInsetsCompat.Type.navigationBars())
+                }
+            }
 
             MomentsTheme(darkTheme = uiState.isNightGarden) {
                 MomentsScreen(
@@ -25,10 +42,13 @@ class MainActivity : ComponentActivity() {
                     onSelectAlbum = viewModel::selectAlbum,
                     onToggleNightGarden = viewModel::toggleNightGarden,
                     onToggleShowHiddenBoxes = viewModel::toggleShowHiddenBoxes,
+                    onToggleHideSystemNavBar = viewModel::toggleHideSystemNavBar,
                     onAddMoment = viewModel::addMoment,
                     onCreateAlbum = viewModel::createAlbum,
                     onUpdateMoment = viewModel::updateMoment,
                     onUpdateAlbum = viewModel::updateAlbum,
+                    onDeleteAlbum = viewModel::deleteAlbum,
+                    onSetAlbumCoverFromDevice = viewModel::setAlbumCoverFromDevice,
                     onToggleMomentTitleVisibility = viewModel::toggleMomentTitleVisibility
                 )
             }

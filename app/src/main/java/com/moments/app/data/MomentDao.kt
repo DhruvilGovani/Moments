@@ -1,6 +1,7 @@
 package com.moments.app.data
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -22,6 +23,9 @@ interface MomentDao {
 
     @Update
     suspend fun updateAlbum(album: AlbumEntity)
+
+    @Delete
+    suspend fun deleteAlbum(album: AlbumEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMoments(moments: List<MomentEntity>)

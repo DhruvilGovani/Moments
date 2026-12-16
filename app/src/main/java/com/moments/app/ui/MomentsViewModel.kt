@@ -23,7 +23,8 @@ data class MomentsUiState(
     val albums: List<AlbumWithMoments> = emptyList(),
     val activeAlbumId: String = "",
     val isNightGarden: Boolean = false,
-    val showHiddenBoxes: Boolean = false
+    val showHiddenBoxes: Boolean = false,
+    val hideSystemNavBar: Boolean = false
 ) {
     val activeAlbum: AlbumWithMoments?
         get() = albums.firstOrNull { it.album.id == activeAlbumId } ?: albums.firstOrNull()
@@ -35,13 +36,15 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
     private val activeAlbumId = MutableStateFlow("")
     private val isNightGarden = MutableStateFlow(false)
     private val showHiddenBoxes = MutableStateFlow(false)
+    private val hideSystemNavBar = MutableStateFlow(false)
 
     val uiState: StateFlow<MomentsUiState> = combine(
         dao.observeAllAlbums(),
         activeAlbumId,
         isNightGarden,
-        showHiddenBoxes
-    ) { albums, selectedId, dark, showHidden ->
+        showHiddenBoxes,
+        hideSystemNavBar
+    ) { albums, selectedId, dark, showHidden, hideNav ->
         val sorted = albums.map { item ->
             item.copy(moments = item.moments.sortedBy { it.sortOrder })
         }
@@ -49,7 +52,8 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             albums = sorted,
             activeAlbumId = selectedId,
             isNightGarden = dark,
-            showHiddenBoxes = showHidden
+            showHiddenBoxes = showHidden,
+            hideSystemNavBar = hideNav
         )
     }.stateIn(
         scope = viewModelScope,
@@ -67,6 +71,10 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
 
     fun toggleShowHiddenBoxes() {
         showHiddenBoxes.value = !showHiddenBoxes.value
+    }
+
+    fun toggleHideSystemNavBar() {
+        hideSystemNavBar.value = !hideSystemNavBar.value
     }
 
     fun addMoment(title: String, dateOverride: String, timeOverride: String, story: String, photoUri: Uri?) {
@@ -162,6 +170,20 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             dao.updateAlbum(album)
         }
+    }
+
+    fun deleteAlbum(album: AlbumEntity) {
+        viewModelScope.launch {
+            dao.deleteAlbum(album)
+            if (activeAlbumId.value == album.id) {
+                activeAlbumId.value = ""
+            }
+        }
+    }
+
+    fun setAlbumCoverFromDevice(album: AlbumEntity, uri: Uri) {
+        persistUriPermission(uri)
+        updateAlbum(album.copy(coverUri = uri.toString()))
     }
 
     fun toggleMomentTitleVisibility(moment: MomentEntity) {
