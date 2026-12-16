@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [AlbumEntity::class, MomentEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class MomentsDatabase : RoomDatabase() {

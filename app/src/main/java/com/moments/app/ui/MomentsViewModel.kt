@@ -22,7 +22,8 @@ import kotlinx.coroutines.withContext
 data class MomentsUiState(
     val albums: List<AlbumWithMoments> = emptyList(),
     val activeAlbumId: String = "",
-    val isNightGarden: Boolean = false
+    val isNightGarden: Boolean = false,
+    val showHiddenBoxes: Boolean = false
 ) {
     val activeAlbum: AlbumWithMoments?
         get() = albums.firstOrNull { it.album.id == activeAlbumId } ?: albums.firstOrNull()
@@ -33,19 +34,22 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
 
     private val activeAlbumId = MutableStateFlow("")
     private val isNightGarden = MutableStateFlow(false)
+    private val showHiddenBoxes = MutableStateFlow(false)
 
     val uiState: StateFlow<MomentsUiState> = combine(
         dao.observeAllAlbums(),
         activeAlbumId,
-        isNightGarden
-    ) { albums, selectedId, dark ->
+        isNightGarden,
+        showHiddenBoxes
+    ) { albums, selectedId, dark, showHidden ->
         val sorted = albums.map { item ->
             item.copy(moments = item.moments.sortedBy { it.sortOrder })
         }
         MomentsUiState(
             albums = sorted,
             activeAlbumId = selectedId,
-            isNightGarden = dark
+            isNightGarden = dark,
+            showHiddenBoxes = showHidden
         )
     }.stateIn(
         scope = viewModelScope,
@@ -59,6 +63,10 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
 
     fun toggleNightGarden() {
         isNightGarden.value = !isNightGarden.value
+    }
+
+    fun toggleShowHiddenBoxes() {
+        showHiddenBoxes.value = !showHiddenBoxes.value
     }
 
     fun addMoment(title: String, dateOverride: String, timeOverride: String, story: String, photoUri: Uri?) {
@@ -102,7 +110,7 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
                     title = cleanTitle,
                     location = cleanLoc,
                     season = cleanSeason,
-                    subtitle = ""
+                    subtitle = "A custom botanical creeper album woven from personal moments."
                 )
             )
 
@@ -147,6 +155,18 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
                     story = newStory.trim()
                 )
             )
+        }
+    }
+
+    fun updateAlbum(album: AlbumEntity) {
+        viewModelScope.launch {
+            dao.updateAlbum(album)
+        }
+    }
+
+    fun toggleMomentTitleVisibility(moment: MomentEntity) {
+        viewModelScope.launch {
+            dao.updateMoment(moment.copy(showTitle = !moment.showTitle))
         }
     }
 

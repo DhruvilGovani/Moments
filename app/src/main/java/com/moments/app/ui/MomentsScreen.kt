@@ -46,6 +46,8 @@ import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -63,6 +65,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
@@ -75,11 +78,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.moments.app.data.AlbumEntity
 import com.moments.app.data.AlbumWithMoments
 import com.moments.app.data.MomentEntity
 import com.moments.app.ui.components.AddMomentDialog
 import com.moments.app.ui.components.AlbumsScreen
 import com.moments.app.ui.components.CreeperVineSegment
+import com.moments.app.ui.components.EditBoxDialog
 import com.moments.app.ui.components.LightboxDialog
 import com.moments.app.ui.components.NewAlbumDialog
 import com.moments.app.ui.components.SettingsDialog
@@ -91,14 +96,24 @@ import kotlin.math.abs
 
 private const val CROPPED_ASPECT_RATIO = 1.48f
 
+private sealed interface ActiveBoxEdit {
+    data class Location(val album: AlbumEntity) : ActiveBoxEdit
+    data class Season(val album: AlbumEntity) : ActiveBoxEdit
+    data class Subtitle(val album: AlbumEntity) : ActiveBoxEdit
+    data class MomentTitle(val moment: MomentEntity) : ActiveBoxEdit
+}
+
 @Composable
 fun MomentsScreen(
     uiState: MomentsUiState,
     onSelectAlbum: (String) -> Unit,
     onToggleNightGarden: () -> Unit,
+    onToggleShowHiddenBoxes: () -> Unit,
     onAddMoment: (String, String, String, String, Uri?) -> Unit,
     onCreateAlbum: (String, String, String, List<Uri>) -> Unit,
-    onUpdateMoment: (MomentEntity, String, String, String, String) -> Unit
+    onUpdateMoment: (MomentEntity, String, String, String, String) -> Unit,
+    onUpdateAlbum: (AlbumEntity) -> Unit,
+    onToggleMomentTitleVisibility: (MomentEntity) -> Unit
 ) {
     val activeAlbum = uiState.activeAlbum
     val listState = rememberLazyListState()
@@ -106,7 +121,6 @@ fun MomentsScreen(
 
     val momentCount = activeAlbum?.moments?.size ?: 0
 
-    // Determine single photo closest to the live scrubber tip and overall vine growth progress
     val scrubberState by remember(momentCount) {
         derivedStateOf {
             if (momentCount <= 0) return@derivedStateOf 0 to 0f
@@ -142,6 +156,7 @@ fun MomentsScreen(
     var showAddMomentDialog by remember { mutableStateOf(false) }
     var showNewAlbumDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var activeBoxEdit by remember { mutableStateOf<ActiveBoxEdit?>(null) }
 
     val vineColor = if (uiState.isNightGarden) MomentsPalette.Sage else MomentsPalette.Forest
     val leafColor = if (uiState.isNightGarden) MomentsPalette.DeepMoss else MomentsPalette.Moss
@@ -206,9 +221,28 @@ fun MomentsScreen(
                         ),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        // Compact Hero Seed Header
+                        // Hero Seed Header with 2-line description + Scroll prompt + editable/hideable boxes
                         item(key = "hero-${activeAlbum.album.id}") {
-                            AlbumHeroHeader(album = activeAlbum, budColor = budColor)
+                            AlbumHeroHeader(
+                                album = activeAlbum,
+                                budColor = budColor,
+                                showHiddenBoxes = uiState.showHiddenBoxes,
+                                onTogglePin = {
+                                    onUpdateAlbum(activeAlbum.album.copy(showLocationPin = !activeAlbum.album.showLocationPin))
+                                },
+                                onEditLocation = { activeBoxEdit = ActiveBoxEdit.Location(activeAlbum.album) },
+                                onToggleLocation = {
+                                    onUpdateAlbum(activeAlbum.album.copy(showLocation = !activeAlbum.album.showLocation))
+                                },
+                                onEditSeason = { activeBoxEdit = ActiveBoxEdit.Season(activeAlbum.album) },
+                                onToggleSeason = {
+                                    onUpdateAlbum(activeAlbum.album.copy(showSeason = !activeAlbum.album.showSeason))
+                                },
+                                onEditSubtitle = { activeBoxEdit = ActiveBoxEdit.Subtitle(activeAlbum.album) },
+                                onToggleSubtitle = {
+                                    onUpdateAlbum(activeAlbum.album.copy(showSubtitle = !activeAlbum.album.showSubtitle))
+                                }
+                            )
                         }
 
                         // Compact Alternating Creeper Vine Nodes
@@ -231,10 +265,13 @@ fun MomentsScreen(
                                 isFocusedByScrubber = idx == focusedIndex,
                                 segmentProgress = segmentProgress,
                                 isLast = idx == activeAlbum.moments.lastIndex,
+                                showHiddenBoxes = uiState.showHiddenBoxes,
                                 vineColor = vineColor,
                                 leafColor = leafColor,
                                 budColor = budColor,
                                 bgColor = bgColor,
+                                onEditTitle = { activeBoxEdit = ActiveBoxEdit.MomentTitle(moment) },
+                                onToggleTitleVisibility = { onToggleMomentTitleVisibility(moment) },
                                 onPhotoClick = { lightboxStartIndex = idx }
                             )
                         }
@@ -351,7 +388,7 @@ fun MomentsScreen(
                         Icon(
                             imageVector = Icons.Rounded.Settings,
                             contentDescription = "Settings",
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = if (uiState.showHiddenBoxes) budColor else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -370,6 +407,71 @@ fun MomentsScreen(
                 )
             }
         }
+    }
+
+    // Inline Box Editor Dialog
+    when (val editTarget = activeBoxEdit) {
+        is ActiveBoxEdit.Location -> EditBoxDialog(
+            label = "Location",
+            initialText = editTarget.album.location,
+            maxLength = 25,
+            maxLines = 1,
+            isVisible = editTarget.album.showLocation,
+            onToggleVisibility = {
+                onUpdateAlbum(editTarget.album.copy(showLocation = !editTarget.album.showLocation))
+            },
+            onSave = { updated ->
+                onUpdateAlbum(editTarget.album.copy(location = updated.ifEmpty { "Personal Journal" }))
+            },
+            onDismiss = { activeBoxEdit = null }
+        )
+        is ActiveBoxEdit.Season -> EditBoxDialog(
+            label = "Season / Year",
+            initialText = editTarget.album.season,
+            maxLength = 16,
+            maxLines = 1,
+            isVisible = editTarget.album.showSeason,
+            onToggleVisibility = {
+                onUpdateAlbum(editTarget.album.copy(showSeason = !editTarget.album.showSeason))
+            },
+            onSave = { updated ->
+                onUpdateAlbum(editTarget.album.copy(season = updated.ifEmpty { "2026" }))
+            },
+            onDismiss = { activeBoxEdit = null }
+        )
+        is ActiveBoxEdit.Subtitle -> EditBoxDialog(
+            label = "2-Line Description",
+            initialText = editTarget.album.subtitle,
+            maxLength = 90,
+            maxLines = 2,
+            isVisible = editTarget.album.showSubtitle,
+            onToggleVisibility = {
+                onUpdateAlbum(editTarget.album.copy(showSubtitle = !editTarget.album.showSubtitle))
+            },
+            onSave = { updated ->
+                onUpdateAlbum(editTarget.album.copy(subtitle = updated))
+            },
+            onDismiss = { activeBoxEdit = null }
+        )
+        is ActiveBoxEdit.MomentTitle -> EditBoxDialog(
+            label = "Moment Title",
+            initialText = editTarget.moment.title,
+            maxLength = 25,
+            maxLines = 1,
+            isVisible = editTarget.moment.showTitle,
+            onToggleVisibility = { onToggleMomentTitleVisibility(editTarget.moment) },
+            onSave = { updated ->
+                onUpdateMoment(
+                    editTarget.moment,
+                    updated.ifEmpty { editTarget.moment.title },
+                    editTarget.moment.dateLabel,
+                    editTarget.moment.timeLabel,
+                    editTarget.moment.story
+                )
+            },
+            onDismiss = { activeBoxEdit = null }
+        )
+        null -> Unit
     }
 
     // Lightbox
@@ -412,9 +514,71 @@ fun MomentsScreen(
     if (showSettingsDialog) {
         SettingsDialog(
             isNightGarden = uiState.isNightGarden,
+            showHiddenBoxes = uiState.showHiddenBoxes,
             onToggleNightGarden = onToggleNightGarden,
+            onToggleShowHiddenBoxes = onToggleShowHiddenBoxes,
             onDismiss = { showSettingsDialog = false }
         )
+    }
+}
+
+/**
+ * Editable & hideable box wrapper:
+ * - In normal mode: renders clean content when [isVisible] is true, and collapses completely when false.
+ * - In [showHiddenBoxes] mode: renders a crisp border with a small hide/unhide eye icon in the top-right corner.
+ */
+@Composable
+private fun HideableEditableBox(
+    isVisible: Boolean,
+    showHiddenBoxes: Boolean,
+    onToggleVisibility: () -> Unit,
+    onEditClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    if (!isVisible && !showHiddenBoxes) return
+
+    if (!showHiddenBoxes) {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onEditClick)
+        ) {
+            content()
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .alpha(if (isVisible) 1f else 0.45f)
+                .clip(RoundedCornerShape(8.dp))
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.secondary.copy(alpha = if (isVisible) 0.55f else 0.35f),
+                    shape = RoundedCornerShape(8.dp)
+                )
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.25f))
+                .clickable(onClick = onEditClick)
+                .padding(top = 6.dp, bottom = 4.dp, start = 6.dp, end = 22.dp)
+        ) {
+            content()
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 0.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable(onClick = onToggleVisibility),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                    contentDescription = if (isVisible) "Hide element" else "Unhide element",
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(11.dp)
+                )
+            }
+        }
     }
 }
 
@@ -462,7 +626,6 @@ private fun MicaBottomNavPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // 1. Leftmost: Plant Logo
         Box(
             modifier = Modifier
                 .size(32.dp)
@@ -478,7 +641,6 @@ private fun MicaBottomNavPill(
             )
         }
 
-        // 2. Center: Current Album Title (25-char limit)
         Text(
             text = currentAlbumTitle.limitTitle(25),
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -491,7 +653,6 @@ private fun MicaBottomNavPill(
                 .padding(horizontal = 12.dp)
         )
 
-        // 3. Rightmost: More Button (Opens All Albums Herbarium)
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
@@ -563,37 +724,118 @@ private fun EmptyGardenState(
 }
 
 @Composable
-private fun AlbumHeroHeader(album: AlbumWithMoments, budColor: Color) {
+private fun AlbumHeroHeader(
+    album: AlbumWithMoments,
+    budColor: Color,
+    showHiddenBoxes: Boolean,
+    onTogglePin: () -> Unit,
+    onEditLocation: () -> Unit,
+    onToggleLocation: () -> Unit,
+    onEditSeason: () -> Unit,
+    onToggleSeason: () -> Unit,
+    onEditSubtitle: () -> Unit,
+    onToggleSubtitle: () -> Unit
+) {
+    val entity = album.album
+    val showMetaRow = entity.showLocationPin || entity.showLocation || entity.showSeason || showHiddenBoxes
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .animateContentSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.LocationOn,
-                contentDescription = null,
-                tint = budColor,
-                modifier = Modifier.size(12.dp)
-            )
-            Text(
-                text = "${album.album.location} • ${album.album.season}".uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        if (showMetaRow) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                HideableEditableBox(
+                    isVisible = entity.showLocationPin,
+                    showHiddenBoxes = showHiddenBoxes,
+                    onToggleVisibility = onTogglePin,
+                    onEditClick = onTogglePin
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LocationOn,
+                        contentDescription = "Location pin",
+                        tint = budColor,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+
+                HideableEditableBox(
+                    isVisible = entity.showLocation,
+                    showHiddenBoxes = showHiddenBoxes,
+                    onToggleVisibility = onToggleLocation,
+                    onEditClick = onEditLocation
+                ) {
+                    Text(
+                        text = entity.location.limitTitle(25).uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                val showDot = (entity.showLocation && entity.showSeason) || showHiddenBoxes
+                if (showDot) {
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                HideableEditableBox(
+                    isVisible = entity.showSeason,
+                    showHiddenBoxes = showHiddenBoxes,
+                    onToggleVisibility = onToggleSeason,
+                    onEditClick = onEditSeason
+                ) {
+                    Text(
+                        text = entity.season.limitTitle(16).uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
         }
 
-        Spacer(modifier = Modifier.height(2.dp))
-
         Text(
-            text = album.album.title.limitTitle(25),
-            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp),
+            text = entity.title.limitTitle(25),
+            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 32.sp, lineHeight = 36.sp),
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center
+        )
+
+        if (entity.showSubtitle || showHiddenBoxes) {
+            Spacer(modifier = Modifier.height(4.dp))
+            HideableEditableBox(
+                isVisible = entity.showSubtitle,
+                showHiddenBoxes = showHiddenBoxes,
+                onToggleVisibility = onToggleSubtitle,
+                onEditClick = onEditSubtitle
+            ) {
+                Text(
+                    text = entity.subtitle.ifBlank { "Tap to add a 2-line description..." },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = "Scroll down to grow the vine",
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = CaveatHand, fontSize = 18.sp),
+            color = budColor
         )
 
         Spacer(modifier = Modifier.height(4.dp))
@@ -615,10 +857,13 @@ private fun CreeperTimelineRow(
     isFocusedByScrubber: Boolean,
     segmentProgress: Float,
     isLast: Boolean,
+    showHiddenBoxes: Boolean,
     vineColor: Color,
     leafColor: Color,
     budColor: Color,
     bgColor: Color,
+    onEditTitle: () -> Unit,
+    onToggleTitleVisibility: () -> Unit,
     onPhotoClick: () -> Unit
 ) {
     Row(
@@ -636,7 +881,10 @@ private fun CreeperTimelineRow(
                 MomentLabelBlock(
                     index = index,
                     moment = moment,
-                    alignEnd = true
+                    alignEnd = true,
+                    showHiddenBoxes = showHiddenBoxes,
+                    onEditTitle = onEditTitle,
+                    onToggleTitleVisibility = onToggleTitleVisibility
                 )
             } else {
                 PhotoPrintCard(
@@ -676,7 +924,10 @@ private fun CreeperTimelineRow(
                 MomentLabelBlock(
                     index = index,
                     moment = moment,
-                    alignEnd = false
+                    alignEnd = false,
+                    showHiddenBoxes = showHiddenBoxes,
+                    onEditTitle = onEditTitle,
+                    onToggleTitleVisibility = onToggleTitleVisibility
                 )
             }
         }
@@ -687,12 +938,16 @@ private fun CreeperTimelineRow(
 private fun MomentLabelBlock(
     index: Int,
     moment: MomentEntity,
-    alignEnd: Boolean
+    alignEnd: Boolean,
+    showHiddenBoxes: Boolean,
+    onEditTitle: () -> Unit,
+    onToggleTitleVisibility: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 4.dp)
+            .animateContentSize(),
         horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start
     ) {
         Text(
@@ -701,14 +956,33 @@ private fun MomentLabelBlock(
             color = MaterialTheme.colorScheme.secondary
         )
         Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = "${moment.title.limitTitle(25)} • ${moment.dateLabel}",
-            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 18.sp, lineHeight = 22.sp),
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
+
+        if (moment.showTitle || showHiddenBoxes) {
+            HideableEditableBox(
+                isVisible = moment.showTitle,
+                showHiddenBoxes = showHiddenBoxes,
+                onToggleVisibility = onToggleTitleVisibility,
+                onEditClick = onEditTitle
+            ) {
+                Text(
+                    text = "${moment.title.limitTitle(25)} • ${moment.dateLabel}",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 18.sp, lineHeight = 22.sp),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        } else {
+            Text(
+                text = moment.dateLabel,
+                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 18.sp, lineHeight = 22.sp),
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

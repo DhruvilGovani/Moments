@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -477,7 +479,9 @@ fun NewAlbumDialog(
 @Composable
 fun SettingsDialog(
     isNightGarden: Boolean,
+    showHiddenBoxes: Boolean,
     onToggleNightGarden: () -> Unit,
+    onToggleShowHiddenBoxes: () -> Unit,
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
@@ -505,6 +509,7 @@ fun SettingsDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -528,6 +533,36 @@ fun SettingsDialog(
                     )
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (showHiddenBoxes) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                        Column {
+                            Text("Show Hidden & Edit Boxes", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Reveal hidden texts & show top-right hide icons",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = showHiddenBoxes,
+                        onCheckedChange = { onToggleShowHiddenBoxes() }
+                    )
+                }
+
                 Text(
                     text = "Moments v1.0 • Open-source botanical creeper album viewer.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -540,6 +575,86 @@ fun SettingsDialog(
                 ) {
                     Button(onClick = onDismiss, shape = CircleShape) {
                         Text("Done")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EditBoxDialog(
+    label: String,
+    initialText: String,
+    maxLength: Int,
+    maxLines: Int,
+    isVisible: Boolean,
+    onToggleVisibility: () -> Unit,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var text by remember(initialText) { mutableStateOf(initialText) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "EDIT BOX",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        Text(label, style = MaterialTheme.typography.headlineSmall)
+                    }
+                    IconButton(
+                        onClick = {
+                            onToggleVisibility()
+                            onDismiss()
+                        }
+                    ) {
+                        Icon(
+                            imageVector = if (isVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = if (isVisible) "Hide element" else "Show element",
+                            tint = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { if (it.length <= maxLength) text = it },
+                    maxLines = maxLines,
+                    supportingText = { Text("${text.length} / $maxLength") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Button(
+                        onClick = {
+                            onSave(text.trim())
+                            onDismiss()
+                        },
+                        shape = CircleShape
+                    ) {
+                        Text("Save")
                     }
                 }
             }

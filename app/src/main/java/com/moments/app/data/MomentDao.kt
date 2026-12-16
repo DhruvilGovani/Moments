@@ -20,6 +20,9 @@ interface MomentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAlbum(album: AlbumEntity)
 
+    @Update
+    suspend fun updateAlbum(album: AlbumEntity)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMoments(moments: List<MomentEntity>)
 

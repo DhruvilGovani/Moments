@@ -24,9 +24,12 @@ class MainActivity : ComponentActivity() {
                     uiState = uiState,
                     onSelectAlbum = viewModel::selectAlbum,
                     onToggleNightGarden = viewModel::toggleNightGarden,
+                    onToggleShowHiddenBoxes = viewModel::toggleShowHiddenBoxes,
                     onAddMoment = viewModel::addMoment,
                     onCreateAlbum = viewModel::createAlbum,
-                    onUpdateMoment = viewModel::updateMoment
+                    onUpdateMoment = viewModel::updateMoment,
+                    onUpdateAlbum = viewModel::updateAlbum,
+                    onToggleMomentTitleVisibility = viewModel::toggleMomentTitleVisibility
                 )
             }
         }
