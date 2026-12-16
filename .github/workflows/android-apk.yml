@@ -1,4 +1,4 @@
-name: Build Android Debug APK
+name: Build Android APK
 
 on:
   push:
@@ -20,16 +20,25 @@ jobs:
           distribution: "temurin"
           java-version: "17"
 
+      - name: Cache persistent debug keystore for updatable APKs
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: moments-debug-keystore-v1
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Build APK
+        run: gradle assembleDebug -PversionCode=${{ github.run_number }} --no-daemon
 
-      - name: Upload Debug APK Artifact
+      - name: Rename APK to Moments.apk
+        run: mv app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Moments.apk
+
+      - name: Upload Moments APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: moments-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Moments
+          path: app/build/outputs/apk/debug/Moments.apk
