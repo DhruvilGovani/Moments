@@ -3,9 +3,14 @@ package com.moments.app.ui
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +36,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -57,27 +63,32 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.moments.app.data.AlbumEntity
 import com.moments.app.data.AlbumWithMoments
 import com.moments.app.data.MomentEntity
@@ -86,12 +97,16 @@ import com.moments.app.ui.components.AlbumsScreen
 import com.moments.app.ui.components.CreeperVineSegment
 import com.moments.app.ui.components.EditAlbumDialog
 import com.moments.app.ui.components.EditBoxDialog
+import com.moments.app.ui.components.GardenAtmosphereOverlay
 import com.moments.app.ui.components.LightboxDialog
 import com.moments.app.ui.components.NewAlbumDialog
 import com.moments.app.ui.components.SettingsDialog
+import com.moments.app.ui.components.bounceClick
 import com.moments.app.ui.components.limitTitle
 import com.moments.app.ui.theme.CaveatHand
 import com.moments.app.ui.theme.MomentsPalette
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -102,6 +117,53 @@ private sealed interface ActiveBoxEdit {
     data class Season(val album: AlbumEntity) : ActiveBoxEdit
     data class Subtitle(val album: AlbumEntity) : ActiveBoxEdit
     data class MomentTitle(val moment: MomentEntity) : ActiveBoxEdit
+}
+
+private fun computeSegmentProgress(
+    listState: LazyListState,
+    momentIndex: Int,
+    momentCount: Int
+): Float {
+    if (momentCount <= 0) return 0f
+    val layoutInfo = listState.layoutInfo
+    val viewportHeight = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
+    val scrubberY = layoutInfo.viewportStartOffset + viewportHeight * 0.42f
+
+    val targetListIdx = momentIndex + 1
+    val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetListIdx }
+    if (itemInfo != null) {
+        val itemTop = itemInfo.offset.toFloat()
+        val itemHeight = itemInfo.size.toFloat().coerceAtLeast(1f)
+        return ((scrubberY - itemTop) / itemHeight).coerceIn(0f, 1f)
+    }
+
+    val visibleIndices = layoutInfo.visibleItemsInfo.map { it.index }
+    val minVis = visibleIndices.minOrNull() ?: 0
+    return if (targetListIdx < minVis) 1f else 0f
+}
+
+private fun computeClosestMomentIndex(
+    listState: LazyListState,
+    momentCount: Int
+): Int {
+    if (momentCount <= 0) return -1
+    val layoutInfo = listState.layoutInfo
+    val visibleMoments = layoutInfo.visibleItemsInfo.filter { it.index in 1..momentCount }
+    if (visibleMoments.isEmpty()) return 0
+
+    if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 32) {
+        return 0
+    }
+    if (!listState.canScrollForward) {
+        return momentCount - 1
+    }
+
+    val viewportHeight = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
+    val scrubberY = layoutInfo.viewportStartOffset + viewportHeight * 0.42f
+    val closest = visibleMoments.minByOrNull { item ->
+        abs((item.offset + item.size * 0.5f) - scrubberY)
+    }
+    return ((closest?.index ?: 1) - 1).coerceIn(0, momentCount - 1)
 }
 
 @Composable
@@ -122,50 +184,39 @@ fun MomentsScreen(
     val activeAlbum = uiState.activeAlbum
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-
     val momentCount = activeAlbum?.moments?.size ?: 0
 
-    // Continuous scroll-driven scrubber progress & smooth per-item focus weight (0f..1f)
-    val scrubberMetrics by remember(momentCount) {
-        derivedStateOf {
-            if (momentCount <= 0) return@derivedStateOf emptyMap<Int, Pair<Float, Float>>()
+    // Settled uncrop index: only triggers after scroll rests (~80ms) so fast scrolling has zero relayout lag
+    var settledFocusedIndex by remember(activeAlbum?.album?.id, momentCount) {
+        mutableIntStateOf(if (momentCount > 0) 0 else -1)
+    }
 
-            val layoutInfo = listState.layoutInfo
-            val viewportHeight = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset).coerceAtLeast(1)
-            val scrubberY = layoutInfo.viewportStartOffset + viewportHeight * 0.42f
-
-            val visibleByIdx = layoutInfo.visibleItemsInfo
-                .filter { it.index in 1..momentCount }
-                .associateBy { it.index - 1 }
-
-            val firstVisibleMomentIdx = visibleByIdx.keys.minOrNull() ?: 0
-            val lastVisibleMomentIdx = visibleByIdx.keys.maxOrNull() ?: 0
-
-            val map = HashMap<Int, Pair<Float, Float>>(momentCount)
-            for (i in 0 until momentCount) {
-                val itemInfo = visibleByIdx[i]
-                if (itemInfo == null) {
-                    val segProgress = when {
-                        i < firstVisibleMomentIdx -> 1f
-                        i > lastVisibleMomentIdx -> 0f
-                        else -> 0f
-                    }
-                    map[i] = segProgress to 0f
-                } else {
-                    val itemTop = itemInfo.offset.toFloat()
-                    val itemHeight = itemInfo.size.toFloat().coerceAtLeast(1f)
-                    val itemCenter = itemTop + itemHeight * 0.5f
-
-                    val segProgress = ((scrubberY - itemTop) / itemHeight).coerceIn(0f, 1f)
-                    val dist = abs(itemCenter - scrubberY)
-                    val focusWeight = (1f - (dist / (itemHeight * 0.9f))).coerceIn(0f, 1f)
-
-                    map[i] = segProgress to focusWeight
-                }
+    LaunchedEffect(listState, momentCount, activeAlbum?.album?.id) {
+        if (momentCount <= 0) {
+            settledFocusedIndex = -1
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            listState.isScrollInProgress to computeClosestMomentIndex(listState, momentCount)
+        }.collectLatest { (isScrolling, candidateIdx) ->
+            if (!isScrolling) {
+                delay(80)
+                settledFocusedIndex = candidateIdx
             }
-            map
         }
     }
+
+    // Single shared pulse clock for the active scrubber tip (instead of 1 clock per row)
+    val pulseTransition = rememberInfiniteTransition(label = "globalBudPulse")
+    val sharedPulseScale by pulseTransition.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "sharedBudScale"
+    )
 
     var showMoreAlbumsScreen by remember { mutableStateOf(false) }
     var editingHerbariumAlbum by remember { mutableStateOf<AlbumWithMoments?>(null) }
@@ -213,6 +264,12 @@ fun MomentsScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                // Atmospheric GPU Particle Layer (Fireflies in Night Garden, Sunlight Dust & Petals in Paper)
+                GardenAtmosphereOverlay(
+                    isNightGarden = uiState.isNightGarden,
+                    modifier = Modifier.fillMaxSize()
+                )
+
                 if (activeAlbum == null) {
                     EmptyGardenState(
                         budColor = budColor,
@@ -240,7 +297,7 @@ fun MomentsScreen(
                         ),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        // Hero Seed Header with 2-line description + Scroll prompt + editable/hideable boxes
+                        // Hero Seed Header
                         item(key = "hero-${activeAlbum.album.id}") {
                             AlbumHeroHeader(
                                 album = activeAlbum,
@@ -270,13 +327,13 @@ fun MomentsScreen(
                             key = { _, moment -> moment.id }
                         ) { idx, moment ->
                             val photoOnRight = idx % 2 == 0
-                            val (segmentProgress, focusWeight) = scrubberMetrics[idx] ?: (0f to 0f)
                             CreeperTimelineRow(
                                 index = idx,
                                 moment = moment,
                                 photoOnRight = photoOnRight,
-                                focusWeight = focusWeight,
-                                segmentProgress = segmentProgress,
+                                isUncropped = idx == settledFocusedIndex,
+                                progressProvider = { computeSegmentProgress(listState, idx, momentCount) },
+                                pulseScaleProvider = { sharedPulseScale },
                                 isLast = idx == activeAlbum.moments.lastIndex,
                                 showHiddenBoxes = uiState.showHiddenBoxes,
                                 vineColor = vineColor,
@@ -303,7 +360,7 @@ fun MomentsScreen(
                                     tonalElevation = 4.dp,
                                     modifier = Modifier
                                         .size(40.dp)
-                                        .clickable {
+                                        .bounceClick {
                                             scope.launch { listState.animateScrollToItem(0) }
                                         }
                                 ) {
@@ -548,11 +605,6 @@ fun MomentsScreen(
     }
 }
 
-/**
- * Editable & hideable box wrapper:
- * - In normal mode: renders clean content when [isVisible] is true, and collapses completely when false.
- * - In [showHiddenBoxes] mode: renders a crisp border with a small hide/unhide eye icon in the top-right corner.
- */
 @Composable
 private fun HideableEditableBox(
     isVisible: Boolean,
@@ -590,7 +642,6 @@ private fun HideableEditableBox(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 0.dp)
                     .size(18.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -619,17 +670,14 @@ private fun MicaCircleButton(
     Box(
         modifier = modifier
             .size(36.dp)
+            .bounceClick(pressedScale = 0.90f, onClick = onClick)
             .shadow(6.dp, CircleShape)
             .clip(CircleShape)
             .background(micaBrush)
-            .border(1.dp, micaBorder, CircleShape)
+            .border(1.dp, micaBorder, CircleShape),
+        contentAlignment = Alignment.Center
     ) {
-        IconButton(
-            onClick = onClick,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            content()
-        }
+        content()
     }
 }
 
@@ -684,7 +732,7 @@ private fun MicaBottomNavPill(
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
             modifier = Modifier
                 .clip(CircleShape)
-                .clickable(onClick = onMoreClick)
+                .bounceClick(pressedScale = 0.92f, onClick = onMoreClick)
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -880,8 +928,9 @@ private fun CreeperTimelineRow(
     index: Int,
     moment: MomentEntity,
     photoOnRight: Boolean,
-    focusWeight: Float,
-    segmentProgress: Float,
+    isUncropped: Boolean,
+    progressProvider: () -> Float,
+    pulseScaleProvider: () -> Float,
     isLast: Boolean,
     showHiddenBoxes: Boolean,
     vineColor: Color,
@@ -916,7 +965,7 @@ private fun CreeperTimelineRow(
                 PhotoPrintCard(
                     moment = moment,
                     tiltDeg = -1.2f,
-                    focusWeight = focusWeight,
+                    isUncropped = isUncropped,
                     onClick = onPhotoClick
                 )
             }
@@ -924,7 +973,8 @@ private fun CreeperTimelineRow(
 
         CreeperVineSegment(
             photoOnRight = photoOnRight,
-            segmentProgress = segmentProgress,
+            progressProvider = progressProvider,
+            pulseScaleProvider = pulseScaleProvider,
             vineColor = vineColor,
             leafColor = leafColor,
             budColor = budColor,
@@ -943,7 +993,7 @@ private fun CreeperTimelineRow(
                 PhotoPrintCard(
                     moment = moment,
                     tiltDeg = 1.2f,
-                    focusWeight = focusWeight,
+                    isUncropped = isUncropped,
                     onClick = onPhotoClick
                 )
             } else {
@@ -972,8 +1022,7 @@ private fun MomentLabelBlock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp)
-            .animateContentSize(),
+            .padding(horizontal = 4.dp),
         horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start
     ) {
         Text(
@@ -1016,39 +1065,54 @@ private fun MomentLabelBlock(
 private fun PhotoPrintCard(
     moment: MomentEntity,
     tiltDeg: Float,
-    focusWeight: Float,
+    isUncropped: Boolean,
     onClick: () -> Unit
 ) {
-    val naturalRatio = moment.aspectRatio.coerceIn(0.48f, 2.1f)
-    val blendedRatio = CROPPED_ASPECT_RATIO + (naturalRatio - CROPPED_ASPECT_RATIO) * focusWeight
+    val context = LocalContext.current
+    val targetRatio = if (isUncropped) moment.aspectRatio.coerceIn(0.48f, 2.1f) else CROPPED_ASPECT_RATIO
     val animatedRatio by animateFloatAsState(
-        targetValue = blendedRatio,
+        targetValue = targetRatio,
         animationSpec = spring(
-            dampingRatio = 0.78f,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMediumLow
         ),
         label = "uncropRatio"
     )
-    val isUncropped = focusWeight > 0.55f
+    val animatedTilt by animateFloatAsState(
+        targetValue = if (isUncropped) 0f else tiltDeg,
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "uncropTilt"
+    )
+
+    val imageModel = remember(moment.imageUri) {
+        ImageRequest.Builder(context)
+            .data(moment.imageUri)
+            .size(640)
+            .precision(Precision.INEXACT)
+            .build()
+    }
 
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
+        shadowElevation = if (isUncropped) 8.dp else 4.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .rotate(tiltDeg * (1f - focusWeight))
-            .shadow((6f + 4f * focusWeight).dp, RoundedCornerShape(14.dp))
+            .graphicsLayer { rotationZ = animatedTilt }
             .border(
                 width = if (isUncropped) 1.4.dp else 1.dp,
                 color = if (isUncropped) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
                 else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
                 shape = RoundedCornerShape(14.dp)
             )
-            .clickable(onClick = onClick)
+            .bounceClick(pressedScale = 0.95f, onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(6.dp)) {
             AsyncImage(
-                model = moment.imageUri,
+                model = imageModel,
                 contentDescription = moment.title.limitTitle(25),
                 contentScale = if (isUncropped) ContentScale.Fit else ContentScale.Crop,
                 modifier = Modifier

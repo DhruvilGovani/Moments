@@ -45,10 +45,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.moments.app.data.AlbumWithMoments
 import com.moments.app.ui.theme.CaveatHand
 import com.moments.app.ui.theme.MomentsPalette
@@ -82,12 +85,17 @@ fun AlbumsScreen(
         contentColor = MaterialTheme.colorScheme.onBackground,
         modifier = Modifier.fillMaxSize()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            GardenAtmosphereOverlay(
+                isNightGarden = isNightGarden,
+                modifier = Modifier.fillMaxSize()
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
         // Top Herbarium Header
         Row(
             modifier = Modifier
@@ -187,6 +195,7 @@ fun AlbumsScreen(
                 }
             }
         }
+        }
     }
     }
 }
@@ -199,22 +208,30 @@ private fun HerbariumAlbumCard(
     onClick: () -> Unit,
     onEditClick: () -> Unit
 ) {
+    val context = LocalContext.current
     val coverUri = item.album.coverUri ?: item.moments.firstOrNull()?.imageUri
     val tilt = if (item.album.id.hashCode() % 2 == 0) -0.9f else 0.9f
+    val imageModel = remember(coverUri) {
+        ImageRequest.Builder(context)
+            .data(coverUri)
+            .size(640)
+            .precision(Precision.INEXACT)
+            .build()
+    }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 5.dp,
         modifier = Modifier
             .fillMaxWidth()
             .rotate(tilt)
-            .shadow(6.dp, RoundedCornerShape(18.dp))
             .border(
                 width = if (isSelected) 1.6.dp else 1.dp,
                 color = if (isSelected) budColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                 shape = RoundedCornerShape(18.dp)
             )
-            .clickable(onClick = onClick)
+            .bounceClick(onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             Box(
@@ -227,7 +244,7 @@ private fun HerbariumAlbumCard(
             ) {
                 if (coverUri != null) {
                     AsyncImage(
-                        model = coverUri,
+                        model = imageModel,
                         contentDescription = item.album.title.limitTitle(25),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

@@ -20,11 +20,20 @@ jobs:
           distribution: "temurin"
           java-version: "17"
 
-      - name: Cache persistent debug keystore for updatable APKs
+      - name: Cache persistent debug keystore
+        id: cache-keystore
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: moments-debug-keystore-v1
+          path: app/moments-debug.keystore
+          key: moments-debug-keystore-v2
+
+      - name: Generate debug keystore on first run
+        if: steps.cache-keystore.outputs.cache-hit != 'true'
+        run: |
+          keytool -genkeypair -v -keystore app/moments-debug.keystore \
+            -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Moments Debug,O=Moments,C=US"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4

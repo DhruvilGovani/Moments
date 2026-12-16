@@ -18,6 +18,18 @@ android {
         versionName = "1.0.$ciCode"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val ciKeystore = file("moments-debug.keystore")
+            if (ciKeystore.exists()) {
+                storeFile = ciKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
