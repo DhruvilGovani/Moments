@@ -25,7 +25,8 @@ data class MomentsUiState(
     val activeAlbumId: String = "",
     val isNightGarden: Boolean = false,
     val showHiddenBoxes: Boolean = false,
-    val hideSystemNavBar: Boolean = false
+    val hideSystemNavBar: Boolean = false,
+    val hideAllMomentTitles: Boolean = false
 ) {
     val activeAlbum: AlbumWithMoments?
         get() = albums.firstOrNull { it.album.id == activeAlbumId } ?: albums.firstOrNull()
@@ -39,14 +40,24 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
     private val isNightGarden = MutableStateFlow(prefs.getBoolean(KEY_NIGHT_GARDEN, false))
     private val showHiddenBoxes = MutableStateFlow(prefs.getBoolean(KEY_SHOW_HIDDEN, false))
     private val hideSystemNavBar = MutableStateFlow(prefs.getBoolean(KEY_HIDE_NAV_BAR, false))
+    private val hideAllMomentTitles = MutableStateFlow(prefs.getBoolean(KEY_HIDE_MOMENT_TITLES, false))
 
     val uiState: StateFlow<MomentsUiState> = combine(
         dao.observeAllAlbums(),
         activeAlbumId,
         isNightGarden,
         showHiddenBoxes,
-        hideSystemNavBar
-    ) { albums, selectedId, dark, showHidden, hideNav ->
+        hideSystemNavBar,
+        hideAllMomentTitles
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val albums = values[0] as List<AlbumWithMoments>
+        val selectedId = values[1] as String
+        val dark = values[2] as Boolean
+        val showHidden = values[3] as Boolean
+        val hideNav = values[4] as Boolean
+        val hideTitles = values[5] as Boolean
+
         val sorted = albums.map { item ->
             item.copy(moments = item.moments.sortedBy { it.sortOrder })
         }
@@ -55,7 +66,8 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             activeAlbumId = selectedId,
             isNightGarden = dark,
             showHiddenBoxes = showHidden,
-            hideSystemNavBar = hideNav
+            hideSystemNavBar = hideNav,
+            hideAllMomentTitles = hideTitles
         )
     }.stateIn(
         scope = viewModelScope,
@@ -64,7 +76,8 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             activeAlbumId = activeAlbumId.value,
             isNightGarden = isNightGarden.value,
             showHiddenBoxes = showHiddenBoxes.value,
-            hideSystemNavBar = hideSystemNavBar.value
+            hideSystemNavBar = hideSystemNavBar.value,
+            hideAllMomentTitles = hideAllMomentTitles.value
         )
     )
 
@@ -89,6 +102,12 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         val next = !hideSystemNavBar.value
         hideSystemNavBar.value = next
         prefs.edit().putBoolean(KEY_HIDE_NAV_BAR, next).apply()
+    }
+
+    fun toggleHideAllMomentTitles() {
+        val next = !hideAllMomentTitles.value
+        hideAllMomentTitles.value = next
+        prefs.edit().putBoolean(KEY_HIDE_MOMENT_TITLES, next).apply()
     }
 
     fun addMoments(
@@ -213,7 +232,17 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
 
     fun setAlbumCoverFromDevice(album: AlbumEntity, uri: Uri) {
         persistUriPermission(uri)
-        updateAlbum(album.copy(coverUri = uri.toString()))
+        updateAlbum(album.copy(coverUri = uri.toString(), coverBiasX = 0f, coverBiasY = 0f, coverScale = 1f))
+    }
+
+    fun updateAlbumCoverCrop(album: AlbumEntity, biasX: Float, biasY: Float, scale: Float) {
+        updateAlbum(
+            album.copy(
+                coverBiasX = biasX.coerceIn(-1f, 1f),
+                coverBiasY = biasY.coerceIn(-1f, 1f),
+                coverScale = scale.coerceIn(1f, 2.8f)
+            )
+        )
     }
 
     fun toggleMomentTitleVisibility(moment: MomentEntity) {
@@ -238,5 +267,6 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         private const val KEY_NIGHT_GARDEN = "night_garden"
         private const val KEY_SHOW_HIDDEN = "show_hidden_boxes"
         private const val KEY_HIDE_NAV_BAR = "hide_system_nav_bar"
+        private const val KEY_HIDE_MOMENT_TITLES = "hide_all_moment_titles"
     }
 }

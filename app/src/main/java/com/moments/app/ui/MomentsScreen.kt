@@ -107,6 +107,7 @@ import com.moments.app.ui.theme.CaveatHand
 import com.moments.app.ui.theme.MomentsPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -173,12 +174,14 @@ fun MomentsScreen(
     onToggleNightGarden: () -> Unit,
     onToggleShowHiddenBoxes: () -> Unit,
     onToggleHideSystemNavBar: () -> Unit,
+    onToggleHideAllMomentTitles: () -> Unit,
     onAddMoments: (String, String, String, String, List<Uri>) -> Unit,
     onCreateAlbum: (String, String, String, List<Uri>) -> Unit,
     onUpdateMoment: (MomentEntity, String, String, String, String) -> Unit,
     onUpdateAlbum: (AlbumEntity) -> Unit,
     onDeleteAlbum: (AlbumEntity) -> Unit,
     onSetAlbumCoverFromDevice: (AlbumEntity, Uri) -> Unit,
+    onUpdateAlbumCoverCrop: (AlbumEntity, Float, Float, Float) -> Unit,
     onToggleMomentTitleVisibility: (MomentEntity) -> Unit
 ) {
     val activeAlbum = uiState.activeAlbum
@@ -197,13 +200,19 @@ fun MomentsScreen(
             return@LaunchedEffect
         }
         snapshotFlow {
-            listState.isScrollInProgress to computeClosestMomentIndex(listState, momentCount)
-        }.collectLatest { (isScrolling, candidateIdx) ->
-            if (!isScrolling) {
-                delay(80)
-                settledFocusedIndex = candidateIdx
-            }
+            Triple(
+                listState.isScrollInProgress,
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset
+            )
         }
+            .distinctUntilChanged()
+            .collectLatest { (isScrolling, _, _) ->
+                if (!isScrolling) {
+                    delay(90)
+                    settledFocusedIndex = computeClosestMomentIndex(listState, momentCount)
+                }
+            }
     }
 
     // Single shared pulse clock for the active scrubber tip (instead of 1 clock per row)
@@ -337,6 +346,7 @@ fun MomentsScreen(
                                 pulseScaleProvider = { sharedPulseScale },
                                 isLast = idx == activeAlbum.moments.lastIndex,
                                 showHiddenBoxes = uiState.showHiddenBoxes,
+                                hideAllMomentTitles = uiState.hideAllMomentTitles,
                                 vineColor = vineColor,
                                 leafColor = leafColor,
                                 budColor = budColor,
@@ -587,9 +597,11 @@ fun MomentsScreen(
             isNightGarden = uiState.isNightGarden,
             showHiddenBoxes = uiState.showHiddenBoxes,
             hideSystemNavBar = uiState.hideSystemNavBar,
+            hideAllMomentTitles = uiState.hideAllMomentTitles,
             onToggleNightGarden = onToggleNightGarden,
             onToggleShowHiddenBoxes = onToggleShowHiddenBoxes,
             onToggleHideSystemNavBar = onToggleHideSystemNavBar,
+            onToggleHideAllMomentTitles = onToggleHideAllMomentTitles,
             onDismiss = { showSettingsDialog = false }
         )
     }
@@ -600,6 +612,7 @@ fun MomentsScreen(
             albumWithMoments = albumItem,
             onSave = { updated -> onUpdateAlbum(updated) },
             onPickDeviceCover = onSetAlbumCoverFromDevice,
+            onUpdateCoverCrop = onUpdateAlbumCoverCrop,
             onDelete = { toDelete -> onDeleteAlbum(toDelete) },
             onDismiss = { editingHerbariumAlbum = null }
         )
@@ -934,6 +947,7 @@ private fun CreeperTimelineRow(
     pulseScaleProvider: () -> Float,
     isLast: Boolean,
     showHiddenBoxes: Boolean,
+    hideAllMomentTitles: Boolean,
     vineColor: Color,
     leafColor: Color,
     budColor: Color,
@@ -958,7 +972,9 @@ private fun CreeperTimelineRow(
                     index = index,
                     moment = moment,
                     alignEnd = true,
+                    isUncropped = isUncropped,
                     showHiddenBoxes = showHiddenBoxes,
+                    hideAllMomentTitles = hideAllMomentTitles,
                     onEditTitle = onEditTitle,
                     onToggleTitleVisibility = onToggleTitleVisibility
                 )
@@ -1002,7 +1018,9 @@ private fun CreeperTimelineRow(
                     index = index,
                     moment = moment,
                     alignEnd = false,
+                    isUncropped = isUncropped,
                     showHiddenBoxes = showHiddenBoxes,
+                    hideAllMomentTitles = hideAllMomentTitles,
                     onEditTitle = onEditTitle,
                     onToggleTitleVisibility = onToggleTitleVisibility
                 )
@@ -1016,26 +1034,34 @@ private fun MomentLabelBlock(
     index: Int,
     moment: MomentEntity,
     alignEnd: Boolean,
+    isUncropped: Boolean,
     showHiddenBoxes: Boolean,
+    hideAllMomentTitles: Boolean,
     onEditTitle: () -> Unit,
     onToggleTitleVisibility: () -> Unit
 ) {
+    val showExpandedNote = isUncropped && moment.story.isNotBlank()
+    val showTitle = (moment.showTitle && !hideAllMomentTitles) || showHiddenBoxes
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 4.dp)
+            .animateContentSize(),
         horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start
     ) {
-        Text(
-            text = "LEAF ${String.format("%02d", index + 1)}",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.secondary
-        )
-        Spacer(modifier = Modifier.height(2.dp))
+        if (!showExpandedNote) {
+            Text(
+                text = "LEAF ${String.format("%02d", index + 1)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+        }
 
-        if (moment.showTitle || showHiddenBoxes) {
+        if (showTitle) {
             HideableEditableBox(
-                isVisible = moment.showTitle,
+                isVisible = moment.showTitle && !hideAllMomentTitles,
                 showHiddenBoxes = showHiddenBoxes,
                 onToggleVisibility = onToggleTitleVisibility,
                 onEditClick = onEditTitle
@@ -1056,6 +1082,22 @@ private fun MomentLabelBlock(
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (showExpandedNote) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "“${moment.story}”",
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = CaveatHand,
+                    fontSize = 18.sp,
+                    lineHeight = 21.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+                maxLines = 4,
                 overflow = TextOverflow.Ellipsis
             )
         }

@@ -43,12 +43,14 @@ class MainActivity : ComponentActivity() {
                     onToggleNightGarden = viewModel::toggleNightGarden,
                     onToggleShowHiddenBoxes = viewModel::toggleShowHiddenBoxes,
                     onToggleHideSystemNavBar = viewModel::toggleHideSystemNavBar,
+                    onToggleHideAllMomentTitles = viewModel::toggleHideAllMomentTitles,
                     onAddMoments = viewModel::addMoments,
                     onCreateAlbum = viewModel::createAlbum,
                     onUpdateMoment = viewModel::updateMoment,
                     onUpdateAlbum = viewModel::updateAlbum,
                     onDeleteAlbum = viewModel::deleteAlbum,
                     onSetAlbumCoverFromDevice = viewModel::setAlbumCoverFromDevice,
+                    onUpdateAlbumCoverCrop = viewModel::updateAlbumCoverCrop,
                     onToggleMomentTitleVisibility = viewModel::toggleMomentTitleVisibility
                 )
             }

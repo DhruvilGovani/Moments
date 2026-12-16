@@ -7,11 +7,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,11 +32,13 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Title
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -56,9 +60,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -268,6 +275,115 @@ fun LightboxDialog(
             }
         }
     }
+
+    if (showCropDialog && effectiveCover != null) {
+        CoverCropDialog(
+            imageUri = effectiveCover,
+            initialBiasX = album.coverBiasX,
+            initialBiasY = album.coverBiasY,
+            initialScale = album.coverScale,
+            onSave = { bx, by, sc ->
+                onUpdateCoverCrop(album.copy(coverUri = selectedCover), bx, by, sc)
+                showCropDialog = false
+            },
+            onDismiss = { showCropDialog = false }
+        )
+    }
+}
+
+@Composable
+fun CoverCropDialog(
+    imageUri: String,
+    initialBiasX: Float,
+    initialBiasY: Float,
+    initialScale: Float,
+    onSave: (biasX: Float, biasY: Float, scale: Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var biasX by remember { mutableStateOf(initialBiasX) }
+    var biasY by remember { mutableStateOf(initialBiasY) }
+    var scale by remember { mutableStateOf(initialScale.coerceIn(1f, 2.8f)) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "ADJUST COVER AREA",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Text(
+                    text = "Drag & pinch inside the frame",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                // Exact Herbarium 0.85f aspect ratio preview frame
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.74f)
+                        .aspectRatio(0.85f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(2.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(14.dp))
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                scale = (scale * zoom).coerceIn(1f, 2.8f)
+                                biasX = (biasX - pan.x / 220f).coerceIn(-1f, 1f)
+                                biasY = (biasY - pan.y / 220f).coerceIn(-1f, 1f)
+                            }
+                        }
+                ) {
+                    AsyncImage(
+                        model = imageUri,
+                        contentDescription = "Cover crop preview",
+                        contentScale = ContentScale.Crop,
+                        alignment = BiasAlignment(biasX, biasY),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    TextButton(
+                        onClick = {
+                            biasX = 0f
+                            biasY = 0f
+                            scale = 1f
+                        }
+                    ) {
+                        Text("Reset")
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = onDismiss) { Text("Cancel") }
+                        Button(
+                            onClick = { onSave(biasX, biasY, scale) },
+                            shape = CircleShape
+                        ) {
+                            Text("Apply")
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -385,6 +501,115 @@ fun AddMomentDialog(
             }
         }
     }
+
+    if (showCropDialog && effectiveCover != null) {
+        CoverCropDialog(
+            imageUri = effectiveCover,
+            initialBiasX = album.coverBiasX,
+            initialBiasY = album.coverBiasY,
+            initialScale = album.coverScale,
+            onSave = { bx, by, sc ->
+                onUpdateCoverCrop(album.copy(coverUri = selectedCover), bx, by, sc)
+                showCropDialog = false
+            },
+            onDismiss = { showCropDialog = false }
+        )
+    }
+}
+
+@Composable
+fun CoverCropDialog(
+    imageUri: String,
+    initialBiasX: Float,
+    initialBiasY: Float,
+    initialScale: Float,
+    onSave: (biasX: Float, biasY: Float, scale: Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var biasX by remember { mutableStateOf(initialBiasX) }
+    var biasY by remember { mutableStateOf(initialBiasY) }
+    var scale by remember { mutableStateOf(initialScale.coerceIn(1f, 2.8f)) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "ADJUST COVER AREA",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Text(
+                    text = "Drag & pinch inside the frame",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                // Exact Herbarium 0.85f aspect ratio preview frame
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.74f)
+                        .aspectRatio(0.85f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(2.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(14.dp))
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                scale = (scale * zoom).coerceIn(1f, 2.8f)
+                                biasX = (biasX - pan.x / 220f).coerceIn(-1f, 1f)
+                                biasY = (biasY - pan.y / 220f).coerceIn(-1f, 1f)
+                            }
+                        }
+                ) {
+                    AsyncImage(
+                        model = imageUri,
+                        contentDescription = "Cover crop preview",
+                        contentScale = ContentScale.Crop,
+                        alignment = BiasAlignment(biasX, biasY),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    TextButton(
+                        onClick = {
+                            biasX = 0f
+                            biasY = 0f
+                            scale = 1f
+                        }
+                    ) {
+                        Text("Reset")
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = onDismiss) { Text("Cancel") }
+                        Button(
+                            onClick = { onSave(biasX, biasY, scale) },
+                            shape = CircleShape
+                        ) {
+                            Text("Apply")
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -486,6 +711,115 @@ fun NewAlbumDialog(
             }
         }
     }
+
+    if (showCropDialog && effectiveCover != null) {
+        CoverCropDialog(
+            imageUri = effectiveCover,
+            initialBiasX = album.coverBiasX,
+            initialBiasY = album.coverBiasY,
+            initialScale = album.coverScale,
+            onSave = { bx, by, sc ->
+                onUpdateCoverCrop(album.copy(coverUri = selectedCover), bx, by, sc)
+                showCropDialog = false
+            },
+            onDismiss = { showCropDialog = false }
+        )
+    }
+}
+
+@Composable
+fun CoverCropDialog(
+    imageUri: String,
+    initialBiasX: Float,
+    initialBiasY: Float,
+    initialScale: Float,
+    onSave: (biasX: Float, biasY: Float, scale: Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var biasX by remember { mutableStateOf(initialBiasX) }
+    var biasY by remember { mutableStateOf(initialBiasY) }
+    var scale by remember { mutableStateOf(initialScale.coerceIn(1f, 2.8f)) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "ADJUST COVER AREA",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Text(
+                    text = "Drag & pinch inside the frame",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                // Exact Herbarium 0.85f aspect ratio preview frame
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.74f)
+                        .aspectRatio(0.85f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(2.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(14.dp))
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                scale = (scale * zoom).coerceIn(1f, 2.8f)
+                                biasX = (biasX - pan.x / 220f).coerceIn(-1f, 1f)
+                                biasY = (biasY - pan.y / 220f).coerceIn(-1f, 1f)
+                            }
+                        }
+                ) {
+                    AsyncImage(
+                        model = imageUri,
+                        contentDescription = "Cover crop preview",
+                        contentScale = ContentScale.Crop,
+                        alignment = BiasAlignment(biasX, biasY),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    TextButton(
+                        onClick = {
+                            biasX = 0f
+                            biasY = 0f
+                            scale = 1f
+                        }
+                    ) {
+                        Text("Reset")
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = onDismiss) { Text("Cancel") }
+                        Button(
+                            onClick = { onSave(biasX, biasY, scale) },
+                            shape = CircleShape
+                        ) {
+                            Text("Apply")
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -493,9 +827,11 @@ fun SettingsDialog(
     isNightGarden: Boolean,
     showHiddenBoxes: Boolean,
     hideSystemNavBar: Boolean,
+    hideAllMomentTitles: Boolean,
     onToggleNightGarden: () -> Unit,
     onToggleShowHiddenBoxes: () -> Unit,
     onToggleHideSystemNavBar: () -> Unit,
+    onToggleHideAllMomentTitles: () -> Unit,
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
@@ -607,6 +943,36 @@ fun SettingsDialog(
                     )
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Title,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                        Column {
+                            Text("Hide Moment Titles", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Show only dates (dd/mm) on timeline",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = hideAllMomentTitles,
+                        onCheckedChange = { onToggleHideAllMomentTitles() }
+                    )
+                }
+
                 Text(
                     text = "Moments v1.0 • Open-source botanical creeper album viewer.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -619,6 +985,115 @@ fun SettingsDialog(
                 ) {
                     Button(onClick = onDismiss, shape = CircleShape) {
                         Text("Done")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCropDialog && effectiveCover != null) {
+        CoverCropDialog(
+            imageUri = effectiveCover,
+            initialBiasX = album.coverBiasX,
+            initialBiasY = album.coverBiasY,
+            initialScale = album.coverScale,
+            onSave = { bx, by, sc ->
+                onUpdateCoverCrop(album.copy(coverUri = selectedCover), bx, by, sc)
+                showCropDialog = false
+            },
+            onDismiss = { showCropDialog = false }
+        )
+    }
+}
+
+@Composable
+fun CoverCropDialog(
+    imageUri: String,
+    initialBiasX: Float,
+    initialBiasY: Float,
+    initialScale: Float,
+    onSave: (biasX: Float, biasY: Float, scale: Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var biasX by remember { mutableStateOf(initialBiasX) }
+    var biasY by remember { mutableStateOf(initialBiasY) }
+    var scale by remember { mutableStateOf(initialScale.coerceIn(1f, 2.8f)) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "ADJUST COVER AREA",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Text(
+                    text = "Drag & pinch inside the frame",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                // Exact Herbarium 0.85f aspect ratio preview frame
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.74f)
+                        .aspectRatio(0.85f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(2.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(14.dp))
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                scale = (scale * zoom).coerceIn(1f, 2.8f)
+                                biasX = (biasX - pan.x / 220f).coerceIn(-1f, 1f)
+                                biasY = (biasY - pan.y / 220f).coerceIn(-1f, 1f)
+                            }
+                        }
+                ) {
+                    AsyncImage(
+                        model = imageUri,
+                        contentDescription = "Cover crop preview",
+                        contentScale = ContentScale.Crop,
+                        alignment = BiasAlignment(biasX, biasY),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    TextButton(
+                        onClick = {
+                            biasX = 0f
+                            biasY = 0f
+                            scale = 1f
+                        }
+                    ) {
+                        Text("Reset")
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = onDismiss) { Text("Cancel") }
+                        Button(
+                            onClick = { onSave(biasX, biasY, scale) },
+                            shape = CircleShape
+                        ) {
+                            Text("Apply")
+                        }
                     }
                 }
             }
@@ -704,6 +1179,115 @@ fun EditBoxDialog(
             }
         }
     }
+
+    if (showCropDialog && effectiveCover != null) {
+        CoverCropDialog(
+            imageUri = effectiveCover,
+            initialBiasX = album.coverBiasX,
+            initialBiasY = album.coverBiasY,
+            initialScale = album.coverScale,
+            onSave = { bx, by, sc ->
+                onUpdateCoverCrop(album.copy(coverUri = selectedCover), bx, by, sc)
+                showCropDialog = false
+            },
+            onDismiss = { showCropDialog = false }
+        )
+    }
+}
+
+@Composable
+fun CoverCropDialog(
+    imageUri: String,
+    initialBiasX: Float,
+    initialBiasY: Float,
+    initialScale: Float,
+    onSave: (biasX: Float, biasY: Float, scale: Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var biasX by remember { mutableStateOf(initialBiasX) }
+    var biasY by remember { mutableStateOf(initialBiasY) }
+    var scale by remember { mutableStateOf(initialScale.coerceIn(1f, 2.8f)) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "ADJUST COVER AREA",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Text(
+                    text = "Drag & pinch inside the frame",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                // Exact Herbarium 0.85f aspect ratio preview frame
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.74f)
+                        .aspectRatio(0.85f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(2.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(14.dp))
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                scale = (scale * zoom).coerceIn(1f, 2.8f)
+                                biasX = (biasX - pan.x / 220f).coerceIn(-1f, 1f)
+                                biasY = (biasY - pan.y / 220f).coerceIn(-1f, 1f)
+                            }
+                        }
+                ) {
+                    AsyncImage(
+                        model = imageUri,
+                        contentDescription = "Cover crop preview",
+                        contentScale = ContentScale.Crop,
+                        alignment = BiasAlignment(biasX, biasY),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    TextButton(
+                        onClick = {
+                            biasX = 0f
+                            biasY = 0f
+                            scale = 1f
+                        }
+                    ) {
+                        Text("Reset")
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = onDismiss) { Text("Cancel") }
+                        Button(
+                            onClick = { onSave(biasX, biasY, scale) },
+                            shape = CircleShape
+                        ) {
+                            Text("Apply")
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -711,6 +1295,7 @@ fun EditAlbumDialog(
     albumWithMoments: AlbumWithMoments,
     onSave: (AlbumEntity) -> Unit,
     onPickDeviceCover: (AlbumEntity, Uri) -> Unit,
+    onUpdateCoverCrop: (AlbumEntity, Float, Float, Float) -> Unit,
     onDelete: (AlbumEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -720,7 +1305,10 @@ fun EditAlbumDialog(
     var season by remember(album.id) { mutableStateOf(album.season) }
     var subtitle by remember(album.id) { mutableStateOf(album.subtitle) }
     var selectedCover by remember(album.id) { mutableStateOf(album.coverUri) }
+    var showCropDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+
+    val effectiveCover = selectedCover ?: albumWithMoments.moments.firstOrNull()?.imageUri
 
     val coverPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -783,11 +1371,24 @@ fun EditAlbumDialog(
                 )
 
                 // Cover Page Picker
-                Text(
-                    text = "COVER PAGE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "COVER PAGE",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    if (effectiveCover != null) {
+                        TextButton(onClick = { showCropDialog = true }) {
+                            Icon(Icons.Rounded.Crop, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Adjust Area")
+                        }
+                    }
+                }
 
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -876,6 +1477,115 @@ fun EditAlbumDialog(
                             shape = CircleShape
                         ) {
                             Text("Save")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCropDialog && effectiveCover != null) {
+        CoverCropDialog(
+            imageUri = effectiveCover,
+            initialBiasX = album.coverBiasX,
+            initialBiasY = album.coverBiasY,
+            initialScale = album.coverScale,
+            onSave = { bx, by, sc ->
+                onUpdateCoverCrop(album.copy(coverUri = selectedCover), bx, by, sc)
+                showCropDialog = false
+            },
+            onDismiss = { showCropDialog = false }
+        )
+    }
+}
+
+@Composable
+fun CoverCropDialog(
+    imageUri: String,
+    initialBiasX: Float,
+    initialBiasY: Float,
+    initialScale: Float,
+    onSave: (biasX: Float, biasY: Float, scale: Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var biasX by remember { mutableStateOf(initialBiasX) }
+    var biasY by remember { mutableStateOf(initialBiasY) }
+    var scale by remember { mutableStateOf(initialScale.coerceIn(1f, 2.8f)) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "ADJUST COVER AREA",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Text(
+                    text = "Drag & pinch inside the frame",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                // Exact Herbarium 0.85f aspect ratio preview frame
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.74f)
+                        .aspectRatio(0.85f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(2.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(14.dp))
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                scale = (scale * zoom).coerceIn(1f, 2.8f)
+                                biasX = (biasX - pan.x / 220f).coerceIn(-1f, 1f)
+                                biasY = (biasY - pan.y / 220f).coerceIn(-1f, 1f)
+                            }
+                        }
+                ) {
+                    AsyncImage(
+                        model = imageUri,
+                        contentDescription = "Cover crop preview",
+                        contentScale = ContentScale.Crop,
+                        alignment = BiasAlignment(biasX, biasY),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    TextButton(
+                        onClick = {
+                            biasX = 0f
+                            biasY = 0f
+                            scale = 1f
+                        }
+                    ) {
+                        Text("Reset")
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = onDismiss) { Text("Cancel") }
+                        Button(
+                            onClick = { onSave(biasX, biasY, scale) },
+                            shape = CircleShape
+                        ) {
+                            Text("Apply")
                         }
                     }
                 }
