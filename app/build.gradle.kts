@@ -56,6 +56,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
+    // EXIF metadata reading for photo timestamps and aspect ratio
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
+
     // Coil for smooth async image loading
     implementation("io.coil-kt:coil-compose:2.7.0")
 

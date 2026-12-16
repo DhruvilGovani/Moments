@@ -68,7 +68,7 @@ fun LightboxDialog(
     moments: List<MomentEntity>,
     initialIndex: Int,
     onDismiss: () -> Unit,
-    onSaveEdit: (MomentEntity, String, String) -> Unit
+    onSaveEdit: (MomentEntity, String, String, String, String) -> Unit
 ) {
     if (moments.isEmpty()) return
     val pagerState = rememberPagerState(
@@ -79,10 +79,14 @@ fun LightboxDialog(
     val currentMoment = moments[pagerState.currentPage]
 
     var editedTitle by remember(currentMoment.id) { mutableStateOf(currentMoment.title) }
+    var editedDate by remember(currentMoment.id) { mutableStateOf(currentMoment.dateLabel) }
+    var editedTime by remember(currentMoment.id) { mutableStateOf(currentMoment.timeLabel) }
     var editedStory by remember(currentMoment.id) { mutableStateOf(currentMoment.story) }
 
     LaunchedEffect(currentMoment.id) {
         editedTitle = currentMoment.title
+        editedDate = currentMoment.dateLabel
+        editedTime = currentMoment.timeLabel
         editedStory = currentMoment.story
     }
 
@@ -189,16 +193,32 @@ fun LightboxDialog(
                     }
                 }
 
-                // Bottom Inline Story Editor
+                // Bottom Inline Story & Date/Time Editor
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        text = currentMoment.meta.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MomentsPalette.GoldLeaf
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = editedDate,
+                            onValueChange = { editedDate = it },
+                            label = { Text("Date (dd/mm)", color = MomentsPalette.GoldLeaf) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = editedTime,
+                            onValueChange = { editedTime = it },
+                            label = { Text("Time", color = MomentsPalette.GoldLeaf) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     Spacer(modifier = Modifier.height(6.dp))
                     OutlinedTextField(
                         value = editedTitle,
@@ -225,7 +245,7 @@ fun LightboxDialog(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Button(
-                        onClick = { onSaveEdit(currentMoment, editedTitle, editedStory) },
+                        onClick = { onSaveEdit(currentMoment, editedTitle, editedDate, editedTime, editedStory) },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MomentsPalette.GoldLeaf,
                             contentColor = MomentsPalette.NightBg
@@ -243,10 +263,11 @@ fun LightboxDialog(
 @Composable
 fun AddMomentDialog(
     onDismiss: () -> Unit,
-    onConfirm: (title: String, meta: String, story: String, photoUri: Uri?) -> Unit
+    onConfirm: (title: String, dateOverride: String, timeOverride: String, story: String, photoUri: Uri?) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
-    var meta by remember { mutableStateOf("") }
+    var dateOverride by remember { mutableStateOf("") }
+    var timeOverride by remember { mutableStateOf("") }
     var story by remember { mutableStateOf("") }
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -303,13 +324,24 @@ fun AddMomentDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                OutlinedTextField(
-                    value = meta,
-                    onValueChange = { meta = it },
-                    label = { Text("Date / Place") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = dateOverride,
+                        onValueChange = { dateOverride = it },
+                        label = { Text("Date (dd/mm)") },
+                        placeholder = { Text("Auto EXIF") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = timeOverride,
+                        onValueChange = { timeOverride = it },
+                        label = { Text("Time") },
+                        placeholder = { Text("Auto EXIF") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
 
                 OutlinedTextField(
                     value = story,
@@ -327,7 +359,7 @@ fun AddMomentDialog(
                     Button(
                         onClick = {
                             if (title.isNotBlank() && selectedUri != null) {
-                                onConfirm(title, meta, story, selectedUri)
+                                onConfirm(title, dateOverride, timeOverride, story, selectedUri)
                             }
                         },
                         enabled = title.isNotBlank() && selectedUri != null,

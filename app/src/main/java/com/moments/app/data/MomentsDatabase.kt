@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [AlbumEntity::class, MomentEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class MomentsDatabase : RoomDatabase() {
@@ -23,7 +23,9 @@ abstract class MomentsDatabase : RoomDatabase() {
                     context.applicationContext,
                     MomentsDatabase::class.java,
                     "moments_creeper.db"
-                ).build().also { INSTANCE = it }
+                ).fallbackToDestructiveMigration()
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

@@ -75,13 +75,17 @@ fun AlbumsScreen(
     }
     val micaBorder = if (isNightGarden) MomentsPalette.NightMicaBorder else MomentsPalette.PaperMicaBorder
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(bgColor)
-            .statusBarsPadding()
-            .navigationBarsPadding()
+    Surface(
+        color = bgColor,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.fillMaxSize()
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
         // Top Herbarium Header
         Row(
             modifier = Modifier
@@ -180,6 +184,7 @@ fun AlbumsScreen(
                 }
             }
         }
+    }
     }
 }
 

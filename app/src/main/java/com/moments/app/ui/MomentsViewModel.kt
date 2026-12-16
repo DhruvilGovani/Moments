@@ -9,12 +9,15 @@ import com.moments.app.data.AlbumEntity
 import com.moments.app.data.AlbumWithMoments
 import com.moments.app.data.MomentEntity
 import com.moments.app.data.MomentsDatabase
+import com.moments.app.data.PhotoMetadataReader
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class MomentsUiState(
     val albums: List<AlbumWithMoments> = emptyList(),
@@ -58,19 +61,24 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         isNightGarden.value = !isNightGarden.value
     }
 
-    fun addMoment(title: String, meta: String, story: String, photoUri: Uri?) {
+    fun addMoment(title: String, dateOverride: String, timeOverride: String, story: String, photoUri: Uri?) {
         val current = uiState.value.activeAlbum ?: return
         val uri = photoUri ?: return
         persistUriPermission(uri)
 
         viewModelScope.launch {
+            val meta = withContext(Dispatchers.IO) {
+                PhotoMetadataReader.read(getApplication(), uri)
+            }
             val nextOrder = (current.moments.maxOfOrNull { it.sortOrder } ?: -1) + 1
             dao.insertMoment(
                 MomentEntity(
                     id = "m-${System.currentTimeMillis()}",
                     albumId = current.album.id,
                     title = title.trim(),
-                    meta = meta.trim().ifEmpty { "Today" },
+                    dateLabel = dateOverride.trim().ifEmpty { meta.dateLabel },
+                    timeLabel = timeOverride.trim().ifEmpty { meta.timeLabel },
+                    aspectRatio = meta.aspectRatio,
                     story = story.trim(),
                     imageUri = uri.toString(),
                     sortOrder = nextOrder
@@ -94,21 +102,26 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
                     title = cleanTitle,
                     location = cleanLoc,
                     season = cleanSeason,
-                    subtitle = "A custom botanical creeper album woven from personal moments."
+                    subtitle = ""
                 )
             )
 
-            val moments = photoUris.mapIndexed { idx, uri ->
-                persistUriPermission(uri)
-                MomentEntity(
-                    id = "custom-${System.currentTimeMillis()}-$idx",
-                    albumId = albumId,
-                    title = "Moment ${idx + 1}",
-                    meta = "Branch ${String.format("%02d", idx + 1)} • $cleanSeason",
-                    story = "Tap Edit Story in the lightbox to add a reflection.",
-                    imageUri = uri.toString(),
-                    sortOrder = idx
-                )
+            val moments = withContext(Dispatchers.IO) {
+                photoUris.mapIndexed { idx, uri ->
+                    persistUriPermission(uri)
+                    val meta = PhotoMetadataReader.read(getApplication(), uri)
+                    MomentEntity(
+                        id = "custom-${System.currentTimeMillis()}-$idx",
+                        albumId = albumId,
+                        title = "Moment ${idx + 1}",
+                        dateLabel = meta.dateLabel,
+                        timeLabel = meta.timeLabel,
+                        aspectRatio = meta.aspectRatio,
+                        story = "",
+                        imageUri = uri.toString(),
+                        sortOrder = idx
+                    )
+                }
             }
 
             if (moments.isNotEmpty()) {
@@ -118,11 +131,19 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun updateMoment(moment: MomentEntity, newTitle: String, newStory: String) {
+    fun updateMoment(
+        moment: MomentEntity,
+        newTitle: String,
+        newDate: String,
+        newTime: String,
+        newStory: String
+    ) {
         viewModelScope.launch {
             dao.updateMoment(
                 moment.copy(
                     title = newTitle.trim().ifEmpty { moment.title },
+                    dateLabel = newDate.trim().ifEmpty { moment.dateLabel },
+                    timeLabel = newTime.trim().ifEmpty { moment.timeLabel },
                     story = newStory.trim()
                 )
             )

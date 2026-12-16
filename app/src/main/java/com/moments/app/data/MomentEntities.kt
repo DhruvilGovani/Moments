@@ -33,7 +33,9 @@ data class MomentEntity(
     @PrimaryKey val id: String,
     val albumId: String,
     val title: String,
-    val meta: String,
+    val dateLabel: String,
+    val timeLabel: String,
+    val aspectRatio: Float,
     val story: String,
     val imageUri: String,
     val sortOrder: Int
