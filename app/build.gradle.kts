@@ -56,9 +56,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // Frosted glass backdrop blur (backdrop-filter parity)
-    implementation("dev.chrisbanes.haze:haze:1.1.1")
-
     // Coil for smooth async image loading
     implementation("io.coil-kt:coil-compose:2.7.0")
 

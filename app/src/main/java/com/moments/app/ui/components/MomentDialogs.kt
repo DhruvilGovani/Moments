@@ -117,7 +117,7 @@ fun LightboxDialog(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Branch ${String.format("%02d", pagerState.currentPage + 1)} / ${String.format("%02d", moments.size)} • $albumTitle",
+                            text = "Branch ${String.format("%02d", pagerState.currentPage + 1)} / ${String.format("%02d", moments.size)} • ${albumTitle.limitTitle(25)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFFB5BEB8)
                         )
