@@ -69,8 +69,8 @@ import com.moments.app.ui.theme.MomentsPalette
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.haze
+import dev.chrisbanes.haze.hazeChild
 import kotlinx.coroutines.launch
 
 @Composable
@@ -138,7 +138,7 @@ fun MomentsScreen(
             ),
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(state = hazeState)
+                .haze(state = hazeState)
         ) {
             // Hero Seed Header
             item(key = "hero-${activeAlbum.album.id}") {
@@ -266,7 +266,7 @@ private fun FloatingBotanicalTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(CircleShape)
-                .hazeEffect(
+                .hazeChild(
                     state = hazeState,
                     style = HazeStyle(
                         backgroundColor = glassBg,
