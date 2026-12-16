@@ -40,6 +40,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,7 +64,13 @@ import com.moments.app.ui.components.AddMomentDialog
 import com.moments.app.ui.components.CreeperVineSegment
 import com.moments.app.ui.components.LightboxDialog
 import com.moments.app.ui.components.NewAlbumDialog
+import com.moments.app.ui.theme.CaveatHand
 import com.moments.app.ui.theme.MomentsPalette
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
 
 @Composable
@@ -77,7 +84,20 @@ fun MomentsScreen(
 ) {
     val activeAlbum = uiState.activeAlbum
     val listState = rememberLazyListState()
+    val hazeState = remember { HazeState() }
     val scope = rememberCoroutineScope()
+
+    val momentCount = activeAlbum?.moments?.size ?: 0
+    val liveVineProgress by remember(momentCount) {
+        derivedStateOf {
+            if (momentCount <= 0) return@derivedStateOf 0f
+            val firstIdx = listState.firstVisibleItemIndex
+            val offsetPx = listState.firstVisibleItemScrollOffset
+            // Item 0 is the hero header; moments start at index 1
+            val currentMomentPos = (firstIdx - 1) + (offsetPx / 520f) + 1.15f
+            (currentMomentPos / momentCount.toFloat()).coerceIn(0.04f, 1f)
+        }
+    }
 
     var lightboxStartIndex by remember { mutableStateOf<Int?>(null) }
     var showAddMomentDialog by remember { mutableStateOf(false) }
@@ -95,6 +115,7 @@ fun MomentsScreen(
                 albums = uiState.albums,
                 activeAlbumId = activeAlbum?.album?.id,
                 isNightGarden = uiState.isNightGarden,
+                hazeState = hazeState,
                 onSelectAlbum = { id ->
                     onSelectAlbum(id)
                     scope.launch { listState.animateScrollToItem(0) }
@@ -115,7 +136,9 @@ fun MomentsScreen(
                 start = 12.dp,
                 end = 12.dp
             ),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .hazeSource(state = hazeState)
         ) {
             // Hero Seed Header
             item(key = "hero-${activeAlbum.album.id}") {
@@ -128,10 +151,14 @@ fun MomentsScreen(
                 key = { _, moment -> moment.id }
             ) { idx, moment ->
                 val photoOnRight = idx % 2 == 0
+                val segStart = idx.toFloat() / activeAlbum.moments.size.toFloat()
+                val segEnd = (idx + 1).toFloat() / activeAlbum.moments.size.toFloat()
+                val segmentProgress = ((liveVineProgress - segStart) / (segEnd - segStart)).coerceIn(0f, 1f)
                 CreeperTimelineRow(
                     index = idx,
                     moment = moment,
                     photoOnRight = photoOnRight,
+                    segmentProgress = segmentProgress,
                     isLast = idx == activeAlbum.moments.lastIndex,
                     vineColor = vineColor,
                     leafColor = leafColor,
@@ -170,7 +197,7 @@ fun MomentsScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "End of branch • Rewind to root",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = CaveatHand),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -219,11 +246,13 @@ private fun FloatingBotanicalTopBar(
     albums: List<AlbumWithMoments>,
     activeAlbumId: String?,
     isNightGarden: Boolean,
+    hazeState: HazeState,
     onSelectAlbum: (String) -> Unit,
     onOpenNewAlbum: () -> Unit,
     onOpenAddMoment: () -> Unit,
     onToggleTheme: () -> Unit
 ) {
+    val glassBg = if (isNightGarden) MomentsPalette.NightGlass else MomentsPalette.PaperGlass
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -232,12 +261,20 @@ private fun FloatingBotanicalTopBar(
     ) {
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-            tonalElevation = 4.dp,
+            color = Color.Transparent,
             shadowElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), CircleShape)
+                .clip(CircleShape)
+                .hazeEffect(
+                    state = hazeState,
+                    style = HazeStyle(
+                        backgroundColor = glassBg,
+                        tint = HazeTint(glassBg),
+                        blurRadius = 18.dp
+                    )
+                )
+                .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), CircleShape)
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -360,7 +397,7 @@ private fun AlbumHeroHeader(album: AlbumWithMoments, budColor: Color) {
 
         Text(
             text = "Scroll down to grow the vine",
-            style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = CaveatHand),
             color = budColor
         )
         Spacer(modifier = Modifier.height(6.dp))
@@ -378,6 +415,7 @@ private fun CreeperTimelineRow(
     index: Int,
     moment: MomentEntity,
     photoOnRight: Boolean,
+    segmentProgress: Float,
     isLast: Boolean,
     vineColor: Color,
     leafColor: Color,
@@ -413,8 +451,8 @@ private fun CreeperTimelineRow(
 
         // Center Creeper Vine Segment
         CreeperVineSegment(
-            index = index,
             photoOnRight = photoOnRight,
+            segmentProgress = segmentProgress,
             vineColor = vineColor,
             leafColor = leafColor,
             budColor = budColor,

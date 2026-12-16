@@ -19,12 +19,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 
 /**
  * Draws the organic S-curve creeper vine down the center axis of each timeline row,
- * with curved branch petioles, botanical leaf blades, node buds, and a pulsing growing tip.
+ * growing live with [segmentProgress] (0f..1f) and placing the pulsing seed bud at the tip.
  */
 @Composable
 fun CreeperVineSegment(
-    index: Int,
     photoOnRight: Boolean,
+    segmentProgress: Float,
     vineColor: Color,
     leafColor: Color,
     budColor: Color,
@@ -32,12 +32,13 @@ fun CreeperVineSegment(
     isLast: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val clampedProgress = segmentProgress.coerceIn(0f, 1f)
     val pulseTransition = rememberInfiniteTransition(label = "budPulse")
     val pulseScale by pulseTransition.animateFloat(
         initialValue = 0.85f,
-        targetValue = 1.25f,
+        targetValue = 1.3f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1600),
+            animation = tween(1400),
             repeatMode = RepeatMode.Reverse
         ),
         label = "budScale"
@@ -53,25 +54,16 @@ fun CreeperVineSegment(
         val nodeX = centerX + dir * sway
         val nodeY = h * 0.5f
 
-        // Smooth cubic-Bezier S-curve through this row
         val vinePath = Path().apply {
             moveTo(centerX, 0f)
-            cubicTo(
-                centerX, h * 0.25f,
-                nodeX, h * 0.25f,
-                nodeX, nodeY
-            )
-            cubicTo(
-                nodeX, h * 0.75f,
-                centerX, h * 0.75f,
-                centerX, h
-            )
+            cubicTo(centerX, h * 0.25f, nodeX, h * 0.25f, nodeX, nodeY)
+            cubicTo(nodeX, h * 0.75f, centerX, h * 0.75f, centerX, h)
         }
 
-        // Faint dashed guide track
+        // 1. Faint dashed pencil guide track
         drawPath(
             path = vinePath,
-            color = vineColor.copy(alpha = 0.2f),
+            color = vineColor.copy(alpha = 0.22f),
             style = Stroke(
                 width = 4f,
                 cap = StrokeCap.Round,
@@ -79,68 +71,65 @@ fun CreeperVineSegment(
             )
         )
 
-        // Active vine stem
-        drawPath(
-            path = vinePath,
-            color = vineColor,
-            style = Stroke(width = 6f, cap = StrokeCap.Round)
-        )
-
-        // Curved petiole branch toward the photo card
-        val branchReach = w * 0.44f
-        val branchEndX = nodeX + dir * branchReach
-        val branchEndY = nodeY - 8f
-        val branchPath = Path().apply {
-            moveTo(nodeX, nodeY)
-            quadraticTo(
-                nodeX + dir * (branchReach * 0.5f), nodeY + 14f,
-                branchEndX, branchEndY
+        // 2. Live scroll-grown active vine stem
+        val measure = PathMeasure().apply { setPath(vinePath, false) }
+        val totalLen = measure.length
+        if (clampedProgress > 0.005f && totalLen > 0f) {
+            val grownPath = Path()
+            measure.getSegment(0f, totalLen * clampedProgress, grownPath, true)
+            drawPath(
+                path = grownPath,
+                color = vineColor,
+                style = Stroke(width = 6.5f, cap = StrokeCap.Round)
             )
         }
-        drawPath(
-            path = branchPath,
-            color = vineColor.copy(alpha = 0.88f),
-            style = Stroke(width = 4.5f, cap = StrokeCap.Round)
-        )
 
-        // Organic leaf blade on the branch
-        val leafBaseX = nodeX + dir * (branchReach * 0.42f)
-        val leafBaseY = nodeY + 4f
-        val leafTipX = leafBaseX + dir * 24f
-        val leafTipY = leafBaseY - 26f
-        val leafPath = Path().apply {
-            moveTo(leafBaseX, leafBaseY)
-            quadraticTo(leafBaseX + dir * 4f, leafBaseY - 24f, leafTipX, leafTipY)
-            quadraticTo(leafBaseX + dir * 26f, leafBaseY - 8f, leafBaseX, leafBaseY)
-            close()
+        // 3. Branch petiole, leaf & node bud bloom once the vine reaches the midpoint
+        if (clampedProgress >= 0.48f) {
+            val branchReach = w * 0.44f
+            val branchEndX = nodeX + dir * branchReach
+            val branchEndY = nodeY - 8f
+            val branchPath = Path().apply {
+                moveTo(nodeX, nodeY)
+                quadraticTo(
+                    nodeX + dir * (branchReach * 0.5f), nodeY + 14f,
+                    branchEndX, branchEndY
+                )
+            }
+            drawPath(
+                path = branchPath,
+                color = vineColor.copy(alpha = 0.88f),
+                style = Stroke(width = 4.5f, cap = StrokeCap.Round)
+            )
+
+            val leafBaseX = nodeX + dir * (branchReach * 0.42f)
+            val leafBaseY = nodeY + 4f
+            val leafTipX = leafBaseX + dir * 24f
+            val leafTipY = leafBaseY - 26f
+            val leafPath = Path().apply {
+                moveTo(leafBaseX, leafBaseY)
+                quadraticTo(leafBaseX + dir * 4f, leafBaseY - 24f, leafTipX, leafTipY)
+                quadraticTo(leafBaseX + dir * 26f, leafBaseY - 8f, leafBaseX, leafBaseY)
+                close()
+            }
+            drawPath(path = leafPath, color = leafColor.copy(alpha = 0.88f))
+
+            drawCircle(color = bgColor, radius = 9f, center = Offset(nodeX, nodeY))
+            drawCircle(color = budColor, radius = 6f, center = Offset(nodeX, nodeY))
         }
-        drawPath(path = leafPath, color = leafColor.copy(alpha = 0.88f))
 
-        // Node bud dot
-        drawCircle(
-            color = bgColor,
-            radius = 9f,
-            center = Offset(nodeX, nodeY)
-        )
-        drawCircle(
-            color = budColor,
-            radius = 6f,
-            center = Offset(nodeX, nodeY)
-        )
-
-        // Pulsing growing tip on the last segment
-        if (isLast) {
-            val measure = PathMeasure()
-            measure.setPath(vinePath, false)
-            val tip = measure.getPosition(measure.length * 0.92f)
+        // 4. Pulsing growing tip seed bud traveling along the vine
+        val isActiveTip = (clampedProgress > 0.01f && clampedProgress < 0.99f) || (isLast && clampedProgress >= 0.99f)
+        if (isActiveTip && totalLen > 0f) {
+            val tip = measure.getPosition(totalLen * clampedProgress)
             drawCircle(
-                color = budColor.copy(alpha = 0.25f),
-                radius = 14f * pulseScale,
+                color = budColor.copy(alpha = 0.28f),
+                radius = 15f * pulseScale,
                 center = tip
             )
             drawCircle(
                 color = budColor,
-                radius = 7f,
+                radius = 7.5f,
                 center = tip
             )
         }
