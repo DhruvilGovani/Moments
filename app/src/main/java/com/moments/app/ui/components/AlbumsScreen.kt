@@ -2,7 +2,6 @@ package com.moments.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,9 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Eco
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,7 +38,6 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -107,7 +103,6 @@ fun AlbumsScreen(
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .shadow(4.dp, CircleShape)
                             .clip(CircleShape)
                             .background(micaBrush)
                             .border(1.dp, micaBorder, CircleShape)
@@ -132,7 +127,6 @@ fun AlbumsScreen(
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .shadow(4.dp, CircleShape)
                             .clip(CircleShape)
                             .background(micaBrush)
                             .border(1.dp, micaBorder, CircleShape)
@@ -231,24 +225,26 @@ private fun HerbariumAlbumCard(
         isSelected -> MomentsPalette.PaperBg
         else -> MaterialTheme.colorScheme.onSurface
     }
-    val checkTint = when {
-        isNightGarden -> MomentsPalette.NightBg
-        else -> MomentsPalette.PaperBg
-    }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = cardBgColor,
-        shadowElevation = if (isSelected) 10.dp else 5.dp,
+        shadowElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
             .rotate(tilt)
-            .border(
-                width = if (isSelected) 1.5.dp else 1.dp,
-                color = if (isSelected) titleColor.copy(alpha = 0.25f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                shape = RoundedCornerShape(18.dp)
+            .then(
+                if (!isSelected) {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(18.dp)
+                    )
+                } else {
+                    Modifier
+                }
             )
-            .bounceClick(onClick = onClick)
+            .bounceClick(onLongClick = onEditClick, onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             Box(
@@ -295,44 +291,6 @@ private fun HerbariumAlbumCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-
-                if (isSelected) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(cardBgColor),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = "Active",
-                            tint = checkTint,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-
-                // Edit album button
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.56f))
-                        .clickable(onClick = onEditClick),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = "Edit album",
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
                     )
                 }
             }

@@ -715,8 +715,8 @@ private fun MicaCircleButton(
 ) {
     Surface(
         shape = CircleShape,
-        color = fillColor.copy(alpha = 0.90f),
-        shadowElevation = 4.dp,
+        color = fillColor,
+        shadowElevation = 0.dp,
         modifier = modifier
             .size(36.dp)
             .bounceClick(pressedScale = 0.90f, onClick = onClick)
@@ -750,7 +750,6 @@ private fun MicaBottomNavPill(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(10.dp, CircleShape)
             .clip(CircleShape)
             .hazeChild(state = hazeState, style = micaStyle)
             .border(1.dp, micaBorderBrush, CircleShape)
