@@ -231,17 +231,21 @@ private fun HerbariumAlbumCard(
         isSelected -> MomentsPalette.PaperBg
         else -> MaterialTheme.colorScheme.onSurface
     }
+    val checkTint = when {
+        isNightGarden -> MomentsPalette.NightBg
+        else -> MomentsPalette.PaperBg
+    }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = cardBgColor,
-        shadowElevation = if (isSelected) 8.dp else 5.dp,
+        shadowElevation = if (isSelected) 10.dp else 5.dp,
         modifier = Modifier
             .fillMaxWidth()
             .rotate(tilt)
             .border(
-                width = if (isSelected) 1.6.dp else 1.dp,
-                color = if (isSelected) cardBgColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                width = if (isSelected) 1.5.dp else 1.dp,
+                color = if (isSelected) titleColor.copy(alpha = 0.25f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                 shape = RoundedCornerShape(18.dp)
             )
             .bounceClick(onClick = onClick)
@@ -295,15 +299,22 @@ private fun HerbariumAlbumCard(
                 }
 
                 if (isSelected) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = "Active",
-                        tint = if (isNightGarden) MomentsPalette.GoldLeaf else MomentsPalette.PaperBg,
+                    Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(6.dp)
-                            .size(18.dp)
-                    )
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(cardBgColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = "Active",
+                            tint = checkTint,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
 
                 // Edit album button

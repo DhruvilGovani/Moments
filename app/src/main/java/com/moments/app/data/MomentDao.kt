@@ -35,4 +35,7 @@ interface MomentDao {
 
     @Update
     suspend fun updateMoment(moment: MomentEntity)
+
+    @Delete
+    suspend fun deleteMoment(moment: MomentEntity)
 }

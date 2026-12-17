@@ -188,7 +188,8 @@ fun MomentsScreen(
     onDeleteAlbum: (AlbumEntity) -> Unit,
     onSetAlbumCoverFromDevice: (AlbumEntity, Uri) -> Unit,
     onUpdateAlbumCoverCrop: (AlbumEntity, Float, Float, Float) -> Unit,
-    onToggleMomentTitleVisibility: (MomentEntity) -> Unit
+    onToggleMomentTitleVisibility: (MomentEntity) -> Unit,
+    onDeleteMoment: (MomentEntity) -> Unit
 ) {
     val activeAlbum = uiState.activeAlbum
     val listState = rememberLazyListState()
@@ -300,7 +301,10 @@ fun MomentsScreen(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    if (activeAlbum == null) {
+                    if (uiState.isLoading) {
+                        // Wait silently for Room initial emit to prevent empty-garden flash
+                        Spacer(modifier = Modifier.fillMaxSize())
+                    } else if (activeAlbum == null) {
                         EmptyGardenState(
                             budColor = budColor,
                             title = "Your garden is empty",
@@ -417,10 +421,9 @@ fun MomentsScreen(
                     }
                 }
 
-                // Top-Left Corner: Dark Mode (Moon/Sun) Mica Glass Button
+                // Top-Left Corner: Dark Mode (Moon/Sun) Clean Mica Button
                 MicaCircleButton(
-                    hazeState = hazeState,
-                    micaStyle = micaStyle,
+                    fillColor = micaFallback,
                     micaBorderBrush = micaBorderBrush,
                     onClick = onToggleNightGarden,
                     modifier = Modifier
@@ -447,8 +450,7 @@ fun MomentsScreen(
                 ) {
                     Box {
                         MicaCircleButton(
-                            hazeState = hazeState,
-                            micaStyle = micaStyle,
+                            fillColor = micaFallback,
                             micaBorderBrush = micaBorderBrush,
                             onClick = { showAddMenu = true }
                         ) {
@@ -486,8 +488,7 @@ fun MomentsScreen(
                     }
 
                     MicaCircleButton(
-                        hazeState = hazeState,
-                        micaStyle = micaStyle,
+                        fillColor = micaFallback,
                         micaBorderBrush = micaBorderBrush,
                         onClick = { showSettingsDialog = true }
                     ) {
@@ -590,7 +591,8 @@ fun MomentsScreen(
                 moments = activeAlbum.moments,
                 initialIndex = startIdx,
                 onDismiss = { lightboxStartIndex = null },
-                onSaveEdit = onUpdateMoment
+                onSaveEdit = onUpdateMoment,
+                onDeleteMoment = onDeleteMoment
             )
         }
     }
@@ -705,24 +707,27 @@ private fun HideableEditableBox(
 
 @Composable
 private fun MicaCircleButton(
-    hazeState: HazeState,
-    micaStyle: HazeStyle,
+    fillColor: Color,
     micaBorderBrush: Brush,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    Box(
+    Surface(
+        shape = CircleShape,
+        color = fillColor.copy(alpha = 0.90f),
+        shadowElevation = 4.dp,
         modifier = modifier
             .size(36.dp)
             .bounceClick(pressedScale = 0.90f, onClick = onClick)
-            .shadow(6.dp, CircleShape)
-            .clip(CircleShape)
-            .hazeChild(state = hazeState, style = micaStyle)
-            .border(1.dp, micaBorderBrush, CircleShape),
-        contentAlignment = Alignment.Center
+            .border(1.dp, micaBorderBrush, CircleShape)
     ) {
-        content()
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            content()
+        }
     }
 }
 

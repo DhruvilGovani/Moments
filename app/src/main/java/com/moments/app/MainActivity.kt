@@ -51,7 +51,8 @@ class MainActivity : ComponentActivity() {
                     onDeleteAlbum = viewModel::deleteAlbum,
                     onSetAlbumCoverFromDevice = viewModel::setAlbumCoverFromDevice,
                     onUpdateAlbumCoverCrop = viewModel::updateAlbumCoverCrop,
-                    onToggleMomentTitleVisibility = viewModel::toggleMomentTitleVisibility
+                    onToggleMomentTitleVisibility = viewModel::toggleMomentTitleVisibility,
+                    onDeleteMoment = viewModel::deleteMoment
                 )
             }
         }

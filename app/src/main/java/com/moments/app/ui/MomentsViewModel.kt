@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class MomentsUiState(
+    val isLoading: Boolean = true,
     val albums: List<AlbumWithMoments> = emptyList(),
     val activeAlbumId: String = "",
     val isNightGarden: Boolean = false,
@@ -62,6 +63,7 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             item.copy(moments = item.moments.sortedBy { it.sortOrder })
         }
         MomentsUiState(
+            isLoading = false,
             albums = sorted,
             activeAlbumId = selectedId,
             isNightGarden = dark,
@@ -73,6 +75,7 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = MomentsUiState(
+            isLoading = true,
             activeAlbumId = activeAlbumId.value,
             isNightGarden = isNightGarden.value,
             showHiddenBoxes = showHiddenBoxes.value,
@@ -248,6 +251,12 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
     fun toggleMomentTitleVisibility(moment: MomentEntity) {
         viewModelScope.launch {
             dao.updateMoment(moment.copy(showTitle = !moment.showTitle))
+        }
+    }
+
+    fun deleteMoment(moment: MomentEntity) {
+        viewModelScope.launch {
+            dao.deleteMoment(moment)
         }
     }
 

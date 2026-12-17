@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,8 +18,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -36,6 +39,7 @@ import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Eco
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Title
@@ -85,49 +89,54 @@ fun LightboxDialog(
     moments: List<MomentEntity>,
     initialIndex: Int,
     onDismiss: () -> Unit,
-    onSaveEdit: (MomentEntity, String, String, String, String) -> Unit
+    onSaveEdit: (MomentEntity, String, String, String, String) -> Unit,
+    onDeleteMoment: (MomentEntity) -> Unit
 ) {
-    if (moments.isEmpty()) return
+    if (moments.isEmpty()) {
+        LaunchedEffect(Unit) { onDismiss() }
+        return
+    }
     val pagerState = rememberPagerState(
         initialPage = initialIndex.coerceIn(0, moments.lastIndex),
         pageCount = { moments.size }
     )
     val scope = rememberCoroutineScope()
-    val currentMoment = moments[pagerState.currentPage]
+    val safePage = pagerState.currentPage.coerceIn(0, moments.lastIndex)
+    val currentMoment = moments[safePage]
 
-    var editedTitle by remember(currentMoment.id) { mutableStateOf(currentMoment.title) }
-    var editedDate by remember(currentMoment.id) { mutableStateOf(currentMoment.dateLabel) }
-    var editedTime by remember(currentMoment.id) { mutableStateOf(currentMoment.timeLabel) }
-    var editedStory by remember(currentMoment.id) { mutableStateOf(currentMoment.story) }
-
-    LaunchedEffect(currentMoment.id) {
-        editedTitle = currentMoment.title
-        editedDate = currentMoment.dateLabel
-        editedTime = currentMoment.timeLabel
-        editedStory = currentMoment.story
-    }
+    var showEditSheet by remember { mutableStateOf(false) }
+    var confirmDelete by remember(currentMoment.id) { mutableStateOf(false) }
+    var zoomScale by remember(currentMoment.id) { mutableStateOf(1f) }
+    var panX by remember(currentMoment.id) { mutableStateOf(0f) }
+    var panY by remember(currentMoment.id) { mutableStateOf(0f) }
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xF2101512))
-                .padding(16.dp)
+                .background(Color(0xF5101512))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Top Bar
+                // Clean Top Bar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -138,36 +147,134 @@ fun LightboxDialog(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Branch ${String.format("%02d", pagerState.currentPage + 1)} / ${String.format("%02d", moments.size)} • ${albumTitle.limitTitle(25)}",
+                            text = "${String.format("%02d", safePage + 1)} / ${String.format("%02d", moments.size)} • ${albumTitle.limitTitle(18)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFFB5BEB8)
                         )
                     }
 
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.1f))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+                        // Edit note/details button
+                        IconButton(
+                            onClick = { showEditSheet = true },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.12f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.EditNote,
+                                contentDescription = "Edit sprout",
+                                tint = MomentsPalette.GoldLeaf,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+
+                        // Delete Sprout (2-tap safe confirm)
+                        if (!confirmDelete) {
+                            IconButton(
+                                onClick = { confirmDelete = true },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.12f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Delete sprout",
+                                    tint = Color(0xFFFF8A80),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    val deletingLast = moments.size <= 1
+                                    onDeleteMoment(currentMoment)
+                                    confirmDelete = false
+                                    if (deletingLast) onDismiss()
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = Color.White
+                                ),
+                                shape = CircleShape,
+                                modifier = Modifier.height(36.dp)
+                            ) {
+                                Text("Delete?", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+
+                        // Close button
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.12f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
-                // Swipeable Photo Pager
+                // Swipeable & Zoomable Photo Stage
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(vertical = 12.dp),
+                        .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     HorizontalPager(
                         state = pagerState,
+                        userScrollEnabled = zoomScale <= 1.05f,
                         modifier = Modifier.fillMaxSize()
                     ) { page ->
+                        val isCurrent = page == safePage
                         Box(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(page) {
+                                    detectTapGestures(
+                                        onDoubleTap = {
+                                            if (zoomScale > 1.1f) {
+                                                zoomScale = 1f
+                                                panX = 0f
+                                                panY = 0f
+                                            } else {
+                                                zoomScale = 2.2f
+                                            }
+                                        }
+                                    )
+                                }
+                                .then(
+                                    if (isCurrent && zoomScale > 1.05f) {
+                                        Modifier.pointerInput(page) {
+                                            detectTransformGestures { _, pan, zoom, _ ->
+                                                val nextScale = (zoomScale * zoom).coerceIn(1f, 3f)
+                                                zoomScale = nextScale
+                                                if (nextScale <= 1.05f) {
+                                                    panX = 0f
+                                                    panY = 0f
+                                                } else {
+                                                    panX = (panX + pan.x).coerceIn(-600f, 600f)
+                                                    panY = (panY + pan.y).coerceIn(-600f, 600f)
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             AsyncImage(
@@ -175,20 +282,29 @@ fun LightboxDialog(
                                 contentDescription = moments[page].title,
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .graphicsLayer {
+                                        if (isCurrent) {
+                                            scaleX = zoomScale
+                                            scaleY = zoomScale
+                                            translationX = panX
+                                            translationY = panY
+                                        }
+                                    }
                             )
                         }
                     }
 
-                    if (moments.size > 1) {
+                    if (moments.size > 1 && zoomScale <= 1.05f) {
                         IconButton(
                             onClick = {
-                                val prev = (pagerState.currentPage - 1 + moments.size) % moments.size
+                                val prev = (safePage - 1 + moments.size) % moments.size
                                 scope.launch { pagerState.animateScrollToPage(prev) }
                             },
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
+                                .size(38.dp)
                                 .clip(CircleShape)
                                 .background(Color.Black.copy(alpha = 0.45f))
                         ) {
@@ -197,11 +313,12 @@ fun LightboxDialog(
 
                         IconButton(
                             onClick = {
-                                val next = (pagerState.currentPage + 1) % moments.size
+                                val next = (safePage + 1) % moments.size
                                 scope.launch { pagerState.animateScrollToPage(next) }
                             },
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
+                                .size(38.dp)
                                 .clip(CircleShape)
                                 .background(Color.Black.copy(alpha = 0.45f))
                         ) {
@@ -210,66 +327,126 @@ fun LightboxDialog(
                     }
                 }
 
-                // Bottom Inline Story & Date/Time Editor
+                // Clean Editorial Bottom Info (Tap to open clean Edit Sheet)
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .clickable { showEditSheet = true }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = editedDate,
-                            onValueChange = { editedDate = it },
-                            label = { Text("Date (dd/mm)", color = MomentsPalette.GoldLeaf) },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = editedTime,
-                            onValueChange = { editedTime = it },
-                            label = { Text("Time", color = MomentsPalette.GoldLeaf) },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "${currentMoment.dateLabel} • ${currentMoment.timeLabel}".uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MomentsPalette.GoldLeaf
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = currentMoment.title.limitTitle(25),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = currentMoment.story.ifBlank { "Tap to add a memory note..." },
+                        style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
+                        color = if (currentMoment.story.isBlank()) Color(0xFF8C9690) else Color(0xFFD6D3CD),
+                        textAlign = TextAlign.Center,
+                        maxLines = 3
+                    )
+                }
+            }
+        }
+    }
+
+    if (showEditSheet) {
+        EditMomentDetailsDialog(
+            moment = currentMoment,
+            onSave = { newTitle, newDate, newTime, newStory ->
+                onSaveEdit(currentMoment, newTitle, newDate, newTime, newStory)
+                showEditSheet = false
+            },
+            onDismiss = { showEditSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun EditMomentDetailsDialog(
+    moment: MomentEntity,
+    onSave: (String, String, String, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var title by remember(moment.id) { mutableStateOf(moment.title) }
+    var dateLabel by remember(moment.id) { mutableStateOf(moment.dateLabel) }
+    var timeLabel by remember(moment.id) { mutableStateOf(moment.timeLabel) }
+    var story by remember(moment.id) { mutableStateOf(moment.story) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "EDIT SPROUT",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Text("Moment Details", style = MaterialTheme.typography.headlineSmall)
+
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { if (it.length <= 25) title = it },
+                    label = { Text("Title (${title.length}/25)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = editedTitle,
-                        onValueChange = { editedTitle = it },
+                        value = dateLabel,
+                        onValueChange = { if (it.length <= 16) dateLabel = it },
+                        label = { Text("Date (dd/mm)") },
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.headlineSmall.copy(
-                            color = Color.White,
-                            textAlign = TextAlign.Center
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
                     OutlinedTextField(
-                        value = editedStory,
-                        onValueChange = { editedStory = it },
-                        maxLines = 2,
-                        placeholder = { Text("Write a reflection for this branch...", color = Color.Gray) },
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = Color(0xFFD6D3CD),
-                            fontStyle = FontStyle.Italic,
-                            textAlign = TextAlign.Center
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                        value = timeLabel,
+                        onValueChange = { if (it.length <= 16) timeLabel = it },
+                        label = { Text("Time") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                OutlinedTextField(
+                    value = story,
+                    onValueChange = { if (it.length <= 500) story = it },
+                    label = { Text("Memory Note") },
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
                     Button(
-                        onClick = { onSaveEdit(currentMoment, editedTitle, editedDate, editedTime, editedStory) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MomentsPalette.GoldLeaf,
-                            contentColor = MomentsPalette.NightBg
-                        ),
+                        onClick = { onSave(title, dateLabel, timeLabel, story) },
                         shape = CircleShape
                     ) {
-                        Text("Save Note")
+                        Text("Save")
                     }
                 }
             }
