@@ -91,6 +91,7 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.moments.app.data.AlbumEntity
 import com.moments.app.data.AlbumWithMoments
+import com.moments.app.data.CloudinaryUploader
 import com.moments.app.data.MomentEntity
 import com.moments.app.ui.components.AddMomentDialog
 import com.moments.app.ui.components.AlbumsScreen
@@ -98,6 +99,7 @@ import com.moments.app.ui.components.CreeperVineSegment
 import com.moments.app.ui.components.EditAlbumDialog
 import com.moments.app.ui.components.EditBoxDialog
 import com.moments.app.ui.components.GardenAtmosphereOverlay
+import com.moments.app.ui.components.JoinSharedAlbumDialog
 import com.moments.app.ui.components.LightboxDialog
 import com.moments.app.ui.components.NewAlbumDialog
 import com.moments.app.ui.components.SettingsDialog
@@ -180,6 +182,10 @@ fun MomentsScreen(
     onToggleShowHiddenBoxes: () -> Unit,
     onToggleHideSystemNavBar: () -> Unit,
     onToggleHideAllMomentTitles: () -> Unit,
+    onUpdateCloudinaryConfig: (String, String) -> Unit,
+    onShareAlbum: (AlbumWithMoments) -> Unit,
+    onJoinSharedAlbum: (String) -> Unit,
+    onClearSyncStatus: () -> Unit,
     onAddMoments: (String, String, String, String, List<Uri>) -> Unit,
     onCreateAlbum: (String, String, String, List<Uri>) -> Unit,
     onUpdateMoment: (MomentEntity, String, String, String, String) -> Unit,
@@ -235,6 +241,7 @@ fun MomentsScreen(
 
     var showMoreAlbumsScreen by remember { mutableStateOf(false) }
     var editingHerbariumAlbumId by remember { mutableStateOf<String?>(null) }
+    var showJoinSharedDialog by remember { mutableStateOf(false) }
     var lightboxStartIndex by remember { mutableStateOf<Int?>(null) }
     var showAddMenu by remember { mutableStateOf(false) }
     var showAddMomentDialog by remember { mutableStateOf(false) }
@@ -275,6 +282,7 @@ fun MomentsScreen(
                 scope.launch { listState.scrollToItem(0) }
             },
             onEditAlbum = { albumItem -> editingHerbariumAlbumId = albumItem.album.id },
+            onJoinShared = { showJoinSharedDialog = true },
             onBack = { showMoreAlbumsScreen = false },
             onNewAlbum = { showNewAlbumDialog = true }
         )
@@ -623,11 +631,25 @@ fun MomentsScreen(
             showHiddenBoxes = uiState.showHiddenBoxes,
             hideSystemNavBar = uiState.hideSystemNavBar,
             hideAllMomentTitles = uiState.hideAllMomentTitles,
+            cloudinaryCloudName = uiState.cloudinaryCloudName,
+            cloudinaryUploadPreset = uiState.cloudinaryUploadPreset,
             onToggleNightGarden = onToggleNightGarden,
             onToggleShowHiddenBoxes = onToggleShowHiddenBoxes,
             onToggleHideSystemNavBar = onToggleHideSystemNavBar,
             onToggleHideAllMomentTitles = onToggleHideAllMomentTitles,
+            onSaveCloudinaryConfig = onUpdateCloudinaryConfig,
             onDismiss = { showSettingsDialog = false }
+        )
+    }
+
+    // Join Shared Album Dialog
+    if (showJoinSharedDialog) {
+        JoinSharedAlbumDialog(
+            onJoin = { code ->
+                onJoinSharedAlbum(code)
+                showMoreAlbumsScreen = false
+            },
+            onDismiss = { showJoinSharedDialog = false }
         )
     }
 
@@ -641,9 +663,41 @@ fun MomentsScreen(
             onSave = { updated -> onUpdateAlbum(updated) },
             onPickDeviceCover = onSetAlbumCoverFromDevice,
             onUpdateCoverCrop = onUpdateAlbumCoverCrop,
+            onShareAlbum = onShareAlbum,
             onDelete = { toDelete -> onDeleteAlbum(toDelete) },
             onDismiss = { editingHerbariumAlbumId = null }
         )
+    }
+
+    // Sync status banner
+    val statusMsg = if (uiState.isSyncing) "Syncing shared vine..." else uiState.syncStatusMessage
+    if (!statusMsg.isNullOrBlank()) {
+        LaunchedEffect(statusMsg, uiState.isSyncing) {
+            if (!uiState.isSyncing) {
+                delay(3200)
+                onClearSyncStatus()
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(top = 52.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                shadowElevation = 6.dp
+            ) {
+                Text(
+                    text = statusMsg,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+        }
     }
 }
 
@@ -1160,9 +1214,10 @@ private fun PhotoPrintCard(
         label = "uncropTilt"
     )
 
-    val imageModel = remember(moment.imageUri) {
+    val thumbUrl = CloudinaryUploader.thumbnailUrl(moment.imageUri, 640)
+    val imageModel = remember(thumbUrl) {
         ImageRequest.Builder(context)
-            .data(moment.imageUri)
+            .data(thumbUrl)
             .size(640)
             .precision(Precision.INEXACT)
             .build()

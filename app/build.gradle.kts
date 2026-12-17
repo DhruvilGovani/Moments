@@ -69,6 +69,15 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
+    // Firebase (Firestore + Anonymous Auth) for serverless Shared Albums
+    implementation(platform("com.google.firebase:firebase-bom:33.6.0"))
+    implementation("com.google.firebase:firebase-firestore-ktx")
+    implementation("com.google.firebase:firebase-auth-ktx")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
+
+    // OkHttp for fast Cloudinary image uploads
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
     // Windows 11 Mica / Acrylic glass backdrop blur
     implementation("dev.chrisbanes.haze:haze:1.1.1")
 
@@ -83,4 +92,8 @@ dependencies {
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
+}
+
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
 }

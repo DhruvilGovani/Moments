@@ -15,6 +15,20 @@ interface MomentDao {
     @Query("SELECT * FROM albums ORDER BY createdAt ASC")
     fun observeAllAlbums(): Flow<List<AlbumWithMoments>>
 
+    @Transaction
+    @Query("SELECT * FROM albums WHERE isShared = 1")
+    suspend fun getSharedAlbumsOnce(): List<AlbumWithMoments>
+
+    @Transaction
+    @Query("SELECT * FROM albums WHERE shareCode = :code LIMIT 1")
+    suspend fun getAlbumByShareCode(code: String): AlbumWithMoments?
+
+    @Query("SELECT * FROM moments WHERE albumId = :albumId")
+    suspend fun getMomentsForAlbumOnce(albumId: String): List<MomentEntity>
+
+    @Query("SELECT * FROM moments WHERE albumId = :albumId AND remoteId = :remoteId LIMIT 1")
+    suspend fun getMomentByRemoteId(albumId: String, remoteId: String): MomentEntity?
+
     @Query("SELECT COUNT(*) FROM albums")
     suspend fun getAlbumCount(): Int
 
@@ -35,4 +49,7 @@ interface MomentDao {
 
     @Update
     suspend fun updateMoment(moment: MomentEntity)
+
+    @Query("DELETE FROM moments WHERE albumId = :albumId")
+    suspend fun deleteMomentsForAlbum(albumId: String)
 }
