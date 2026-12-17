@@ -18,9 +18,10 @@ import com.moments.app.R
 
 object MomentsPalette {
     val PaperBg = Color(0xFFF9F6F0)
-    val PaperMica = Color(0xFFEAE5DC)
-    val PaperMicaAccent = Color(0xFFF4EFE6)
-    val PaperMicaBorder = Color(0x99FFFFFF)
+    val PaperMica = Color(0xBDF7F4EC)
+    val PaperMicaFallback = Color(0xDCF7F4EC)
+    val PaperMicaTopBorder = Color(0xD9FFFFFF)
+    val PaperMicaBottomBorder = Color(0x14000000)
     val PaperCard = Color(0xFFFFFFFF)
     val PaperInk = Color(0xFF1F2421)
     val PaperMuted = Color(0xFF5A635D)
@@ -29,9 +30,10 @@ object MomentsPalette {
     val Terracotta = Color(0xFFC86D51)
 
     val NightBg = Color(0xFF141A17)
-    val NightMica = Color(0xFF1E2822)
-    val NightMicaAccent = Color(0xFF27342D)
-    val NightMicaBorder = Color(0x26FFFFFF)
+    val NightMica = Color(0xB81E2722)
+    val NightMicaFallback = Color(0xD41B231E)
+    val NightMicaTopBorder = Color(0x3DFFFFFF)
+    val NightMicaBottomBorder = Color(0x0DFFFFFF)
     val NightCard = Color(0xFF1C2520)
     val NightInk = Color(0xFFEDEAE2)
     val NightMuted = Color(0xFF9BA89F)

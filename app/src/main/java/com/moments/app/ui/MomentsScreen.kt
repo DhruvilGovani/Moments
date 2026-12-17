@@ -105,6 +105,11 @@ import com.moments.app.ui.components.bounceClick
 import com.moments.app.ui.components.limitTitle
 import com.moments.app.ui.theme.CaveatHand
 import com.moments.app.ui.theme.MomentsPalette
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.haze
+import dev.chrisbanes.haze.hazeChild
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -186,6 +191,7 @@ fun MomentsScreen(
 ) {
     val activeAlbum = uiState.activeAlbum
     val listState = rememberLazyListState()
+    val hazeState = remember { HazeState() }
     val scope = rememberCoroutineScope()
     val momentCount = activeAlbum?.moments?.size ?: 0
 
@@ -241,12 +247,21 @@ fun MomentsScreen(
     val budColor = if (uiState.isNightGarden) MomentsPalette.GoldLeaf else MomentsPalette.Terracotta
     val bgColor = MaterialTheme.colorScheme.background
 
-    val micaBrush = if (uiState.isNightGarden) {
-        Brush.verticalGradient(listOf(MomentsPalette.NightMicaAccent, MomentsPalette.NightMica))
-    } else {
-        Brush.verticalGradient(listOf(MomentsPalette.PaperMicaAccent, MomentsPalette.PaperMica))
+    val micaTint = if (uiState.isNightGarden) MomentsPalette.NightMica else MomentsPalette.PaperMica
+    val micaFallback = if (uiState.isNightGarden) MomentsPalette.NightMicaFallback else MomentsPalette.PaperMicaFallback
+    val micaStyle = remember(uiState.isNightGarden) {
+        HazeStyle(
+            backgroundColor = micaFallback,
+            tint = HazeTint(micaTint),
+            blurRadius = 24.dp,
+            noiseFactor = 0.08f
+        )
     }
-    val micaBorder = if (uiState.isNightGarden) MomentsPalette.NightMicaBorder else MomentsPalette.PaperMicaBorder
+    val micaBorderBrush = if (uiState.isNightGarden) {
+        Brush.verticalGradient(listOf(MomentsPalette.NightMicaTopBorder, MomentsPalette.NightMicaBottomBorder))
+    } else {
+        Brush.verticalGradient(listOf(MomentsPalette.PaperMicaTopBorder, MomentsPalette.PaperMicaBottomBorder))
+    }
 
     if (showMoreAlbumsScreen) {
         BackHandler { showMoreAlbumsScreen = false }
@@ -273,132 +288,139 @@ fun MomentsScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                // Atmospheric GPU Particle Layer (Fireflies in Night Garden, Sunlight Dust & Petals in Paper)
-                GardenAtmosphereOverlay(
-                    isNightGarden = uiState.isNightGarden,
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                if (activeAlbum == null) {
-                    EmptyGardenState(
-                        budColor = budColor,
-                        title = "Your garden is empty",
-                        subtitle = "Tap + in the top right to plant your first album.",
-                        buttonLabel = "Plant First Album",
-                        onAction = { showNewAlbumDialog = true }
-                    )
-                } else if (activeAlbum.moments.isEmpty()) {
-                    EmptyGardenState(
-                        budColor = budColor,
-                        title = activeAlbum.album.title.limitTitle(25),
-                        subtitle = "This vine has no photos yet. Add your first moment.",
-                        buttonLabel = "Add First Photo",
-                        onAction = { showAddMomentDialog = true }
-                    )
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(
-                            top = statusTop + 44.dp,
-                            bottom = navBottom + 260.dp,
-                            start = 10.dp,
-                            end = 10.dp
-                        ),
+                // Atmospheric GPU Particle Layer + Timeline wrapped as Haze source
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .haze(state = hazeState)
+                ) {
+                    GardenAtmosphereOverlay(
+                        isNightGarden = uiState.isNightGarden,
                         modifier = Modifier.fillMaxSize()
-                    ) {
-                        // Hero Seed Header
-                        item(key = "hero-${activeAlbum.album.id}") {
-                            AlbumHeroHeader(
-                                album = activeAlbum,
-                                budColor = budColor,
-                                showHiddenBoxes = uiState.showHiddenBoxes,
-                                onTogglePin = {
-                                    onUpdateAlbum(activeAlbum.album.copy(showLocationPin = !activeAlbum.album.showLocationPin))
-                                },
-                                onEditLocation = { activeBoxEdit = ActiveBoxEdit.Location(activeAlbum.album) },
-                                onToggleLocation = {
-                                    onUpdateAlbum(activeAlbum.album.copy(showLocation = !activeAlbum.album.showLocation))
-                                },
-                                onEditSeason = { activeBoxEdit = ActiveBoxEdit.Season(activeAlbum.album) },
-                                onToggleSeason = {
-                                    onUpdateAlbum(activeAlbum.album.copy(showSeason = !activeAlbum.album.showSeason))
-                                },
-                                onEditSubtitle = { activeBoxEdit = ActiveBoxEdit.Subtitle(activeAlbum.album) },
-                                onToggleSubtitle = {
-                                    onUpdateAlbum(activeAlbum.album.copy(showSubtitle = !activeAlbum.album.showSubtitle))
-                                }
-                            )
-                        }
+                    )
 
-                        // Compact Alternating Creeper Vine Nodes
-                        itemsIndexed(
-                            items = activeAlbum.moments,
-                            key = { _, moment -> moment.id },
-                            contentType = { _, _ -> "moment_row" }
-                        ) { idx, moment ->
-                            val photoOnRight = idx % 2 == 0
-                            CreeperTimelineRow(
-                                index = idx,
-                                moment = moment,
-                                photoOnRight = photoOnRight,
-                                isUncropped = idx == settledFocusedIndex,
-                                progressProvider = { computeSegmentProgress(listState, idx, momentCount) },
-                                pulseScaleProvider = { sharedPulseScale },
-                                isLast = idx == activeAlbum.moments.lastIndex,
-                                showHiddenBoxes = uiState.showHiddenBoxes,
-                                hideAllMomentTitles = uiState.hideAllMomentTitles,
-                                vineColor = vineColor,
-                                leafColor = leafColor,
-                                budColor = budColor,
-                                bgColor = bgColor,
-                                onEditTitle = { activeBoxEdit = ActiveBoxEdit.MomentTitle(moment) },
-                                onToggleTitleVisibility = { onToggleMomentTitleVisibility(moment) },
-                                onPhotoClick = { lightboxStartIndex = idx }
-                            )
-                        }
-
-                        // Compact Rewind to Root Footer
-                        item(key = "footer") {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 12.dp, bottom = 16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surface,
-                                    tonalElevation = 4.dp,
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .bounceClick {
-                                            scope.launch { listState.animateScrollToItem(0) }
-                                        }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.LocalFlorist,
-                                            contentDescription = "Rewind to root",
-                                            tint = budColor,
-                                            modifier = Modifier.size(20.dp)
-                                        )
+                    if (activeAlbum == null) {
+                        EmptyGardenState(
+                            budColor = budColor,
+                            title = "Your garden is empty",
+                            subtitle = "Tap + in the top right to plant your first album.",
+                            buttonLabel = "Plant First Album",
+                            onAction = { showNewAlbumDialog = true }
+                        )
+                    } else if (activeAlbum.moments.isEmpty()) {
+                        EmptyGardenState(
+                            budColor = budColor,
+                            title = activeAlbum.album.title.limitTitle(25),
+                            subtitle = "This vine has no photos yet. Add your first moment.",
+                            buttonLabel = "Add First Photo",
+                            onAction = { showAddMomentDialog = true }
+                        )
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            contentPadding = PaddingValues(
+                                top = statusTop + 44.dp,
+                                bottom = navBottom + 260.dp,
+                                start = 10.dp,
+                                end = 10.dp
+                            ),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            // Hero Seed Header
+                            item(key = "hero-${activeAlbum.album.id}") {
+                                AlbumHeroHeader(
+                                    album = activeAlbum,
+                                    budColor = budColor,
+                                    showHiddenBoxes = uiState.showHiddenBoxes,
+                                    onTogglePin = {
+                                        onUpdateAlbum(activeAlbum.album.copy(showLocationPin = !activeAlbum.album.showLocationPin))
+                                    },
+                                    onEditLocation = { activeBoxEdit = ActiveBoxEdit.Location(activeAlbum.album) },
+                                    onToggleLocation = {
+                                        onUpdateAlbum(activeAlbum.album.copy(showLocation = !activeAlbum.album.showLocation))
+                                    },
+                                    onEditSeason = { activeBoxEdit = ActiveBoxEdit.Season(activeAlbum.album) },
+                                    onToggleSeason = {
+                                        onUpdateAlbum(activeAlbum.album.copy(showSeason = !activeAlbum.album.showSeason))
+                                    },
+                                    onEditSubtitle = { activeBoxEdit = ActiveBoxEdit.Subtitle(activeAlbum.album) },
+                                    onToggleSubtitle = {
+                                        onUpdateAlbum(activeAlbum.album.copy(showSubtitle = !activeAlbum.album.showSubtitle))
                                     }
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "End of branch • Rewind to root",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = CaveatHand),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+
+                            // Compact Alternating Creeper Vine Nodes
+                            itemsIndexed(
+                                items = activeAlbum.moments,
+                                key = { _, moment -> moment.id },
+                                contentType = { _, _ -> "moment_row" }
+                            ) { idx, moment ->
+                                val photoOnRight = idx % 2 == 0
+                                CreeperTimelineRow(
+                                    index = idx,
+                                    moment = moment,
+                                    photoOnRight = photoOnRight,
+                                    isUncropped = idx == settledFocusedIndex,
+                                    progressProvider = { computeSegmentProgress(listState, idx, momentCount) },
+                                    pulseScaleProvider = { sharedPulseScale },
+                                    isLast = idx == activeAlbum.moments.lastIndex,
+                                    showHiddenBoxes = uiState.showHiddenBoxes,
+                                    hideAllMomentTitles = uiState.hideAllMomentTitles,
+                                    vineColor = vineColor,
+                                    leafColor = leafColor,
+                                    budColor = budColor,
+                                    bgColor = bgColor,
+                                    onEditTitle = { activeBoxEdit = ActiveBoxEdit.MomentTitle(moment) },
+                                    onToggleTitleVisibility = { onToggleMomentTitleVisibility(moment) },
+                                    onPhotoClick = { lightboxStartIndex = idx }
+                                )
+                            }
+
+                            // Compact Rewind to Root Footer
+                            item(key = "footer") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 12.dp, bottom = 16.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surface,
+                                        tonalElevation = 4.dp,
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .bounceClick {
+                                                scope.launch { listState.animateScrollToItem(0) }
+                                            }
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.LocalFlorist,
+                                                contentDescription = "Rewind to root",
+                                                tint = budColor,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "End of branch • Rewind to root",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = CaveatHand),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                // Top-Left Corner: Dark Mode (Moon/Sun) Mica Button
+                // Top-Left Corner: Dark Mode (Moon/Sun) Mica Glass Button
                 MicaCircleButton(
-                    micaBrush = micaBrush,
-                    micaBorder = micaBorder,
+                    hazeState = hazeState,
+                    micaStyle = micaStyle,
+                    micaBorderBrush = micaBorderBrush,
                     onClick = onToggleNightGarden,
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -424,8 +446,9 @@ fun MomentsScreen(
                 ) {
                     Box {
                         MicaCircleButton(
-                            micaBrush = micaBrush,
-                            micaBorder = micaBorder,
+                            hazeState = hazeState,
+                            micaStyle = micaStyle,
+                            micaBorderBrush = micaBorderBrush,
                             onClick = { showAddMenu = true }
                         ) {
                             Icon(
@@ -462,8 +485,9 @@ fun MomentsScreen(
                     }
 
                     MicaCircleButton(
-                        micaBrush = micaBrush,
-                        micaBorder = micaBorder,
+                        hazeState = hazeState,
+                        micaStyle = micaStyle,
+                        micaBorderBrush = micaBorderBrush,
                         onClick = { showSettingsDialog = true }
                     ) {
                         Icon(
@@ -475,11 +499,12 @@ fun MomentsScreen(
                     }
                 }
 
-                // Bottom-most Windows 11 Mica Navigation Pill (Plant Logo + Current Title + More)
+                // Bottom-most Windows 11 Mica Glass Navigation Pill (Plant Logo + Current Title + More)
                 MicaBottomNavPill(
                     currentAlbumTitle = activeAlbum?.album?.title?.limitTitle(25) ?: "Moments",
-                    micaBrush = micaBrush,
-                    micaBorder = micaBorder,
+                    hazeState = hazeState,
+                    micaStyle = micaStyle,
+                    micaBorderBrush = micaBorderBrush,
                     onMoreClick = { showMoreAlbumsScreen = true },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -678,8 +703,9 @@ private fun HideableEditableBox(
 
 @Composable
 private fun MicaCircleButton(
-    micaBrush: Brush,
-    micaBorder: Color,
+    hazeState: HazeState,
+    micaStyle: HazeStyle,
+    micaBorderBrush: Brush,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
@@ -690,8 +716,8 @@ private fun MicaCircleButton(
             .bounceClick(pressedScale = 0.90f, onClick = onClick)
             .shadow(6.dp, CircleShape)
             .clip(CircleShape)
-            .background(micaBrush)
-            .border(1.dp, micaBorder, CircleShape),
+            .hazeChild(state = hazeState, style = micaStyle)
+            .border(1.dp, micaBorderBrush, CircleShape),
         contentAlignment = Alignment.Center
     ) {
         content()
@@ -701,8 +727,9 @@ private fun MicaCircleButton(
 @Composable
 private fun MicaBottomNavPill(
     currentAlbumTitle: String,
-    micaBrush: Brush,
-    micaBorder: Color,
+    hazeState: HazeState,
+    micaStyle: HazeStyle,
+    micaBorderBrush: Brush,
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -711,8 +738,8 @@ private fun MicaBottomNavPill(
             .fillMaxWidth()
             .shadow(10.dp, CircleShape)
             .clip(CircleShape)
-            .background(micaBrush)
-            .border(1.dp, micaBorder, CircleShape)
+            .hazeChild(state = hazeState, style = micaStyle)
+            .border(1.dp, micaBorderBrush, CircleShape)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween

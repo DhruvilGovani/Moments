@@ -69,6 +69,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
+    // Windows 11 Mica / Acrylic glass backdrop blur
+    implementation("dev.chrisbanes.haze:haze:1.1.1")
+
     // EXIF metadata reading for photo timestamps and aspect ratio
     implementation("androidx.exifinterface:exifinterface:1.3.7")
 

@@ -75,11 +75,11 @@ fun AlbumsScreen(
     val bgColor = MaterialTheme.colorScheme.background
     val budColor = if (isNightGarden) MomentsPalette.GoldLeaf else MomentsPalette.Terracotta
     val micaBrush = if (isNightGarden) {
-        Brush.verticalGradient(listOf(MomentsPalette.NightMicaAccent, MomentsPalette.NightMica))
+        Brush.verticalGradient(listOf(MomentsPalette.NightMicaFallback, MomentsPalette.NightMica))
     } else {
-        Brush.verticalGradient(listOf(MomentsPalette.PaperMicaAccent, MomentsPalette.PaperMica))
+        Brush.verticalGradient(listOf(MomentsPalette.PaperMicaFallback, MomentsPalette.PaperMica))
     }
-    val micaBorder = if (isNightGarden) MomentsPalette.NightMicaBorder else MomentsPalette.PaperMicaBorder
+    val micaBorder = if (isNightGarden) MomentsPalette.NightMicaTopBorder else MomentsPalette.PaperMicaTopBorder
 
     Surface(
         color = bgColor,
