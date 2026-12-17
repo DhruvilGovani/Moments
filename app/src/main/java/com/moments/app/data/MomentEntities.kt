@@ -22,9 +22,6 @@ data class AlbumEntity(
     val showLocation: Boolean = true,
     val showSeason: Boolean = true,
     val showSubtitle: Boolean = true,
-    val isShared: Boolean = false,
-    val shareCode: String? = null,
-    val isCreator: Boolean = true,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -50,8 +47,7 @@ data class MomentEntity(
     val story: String,
     val imageUri: String,
     val sortOrder: Int,
-    val showTitle: Boolean = true,
-    val remoteId: String? = null
+    val showTitle: Boolean = true
 )
 
 data class AlbumWithMoments(

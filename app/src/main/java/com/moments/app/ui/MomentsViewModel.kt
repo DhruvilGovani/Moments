@@ -11,7 +11,6 @@ import com.moments.app.data.AlbumWithMoments
 import com.moments.app.data.MomentEntity
 import com.moments.app.data.MomentsDatabase
 import com.moments.app.data.PhotoMetadataReader
-import com.moments.app.data.SharedSyncManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,11 +26,7 @@ data class MomentsUiState(
     val isNightGarden: Boolean = false,
     val showHiddenBoxes: Boolean = false,
     val hideSystemNavBar: Boolean = false,
-    val hideAllMomentTitles: Boolean = false,
-    val cloudinaryCloudName: String = "",
-    val cloudinaryUploadPreset: String = "",
-    val isSyncing: Boolean = false,
-    val syncStatusMessage: String? = null
+    val hideAllMomentTitles: Boolean = false
 ) {
     val activeAlbum: AlbumWithMoments?
         get() = albums.firstOrNull { it.album.id == activeAlbumId } ?: albums.firstOrNull()
@@ -40,17 +35,12 @@ data class MomentsUiState(
 class MomentsViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("moments_prefs", Context.MODE_PRIVATE)
     private val dao = MomentsDatabase.getInstance(application).momentDao()
-    private val syncManager = SharedSyncManager(application, dao, viewModelScope)
 
     private val activeAlbumId = MutableStateFlow(prefs.getString(KEY_ACTIVE_ALBUM, "") ?: "")
     private val isNightGarden = MutableStateFlow(prefs.getBoolean(KEY_NIGHT_GARDEN, false))
     private val showHiddenBoxes = MutableStateFlow(prefs.getBoolean(KEY_SHOW_HIDDEN, false))
     private val hideSystemNavBar = MutableStateFlow(prefs.getBoolean(KEY_HIDE_NAV_BAR, false))
     private val hideAllMomentTitles = MutableStateFlow(prefs.getBoolean(KEY_HIDE_MOMENT_TITLES, false))
-    private val cloudinaryCloudName = MutableStateFlow(prefs.getString(KEY_CLOUD_NAME, "") ?: "")
-    private val cloudinaryUploadPreset = MutableStateFlow(prefs.getString(KEY_UPLOAD_PRESET, "") ?: "")
-    private val isSyncing = MutableStateFlow(false)
-    private val syncStatusMessage = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<MomentsUiState> = combine(
         dao.observeAllAlbums(),
@@ -58,28 +48,26 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         isNightGarden,
         showHiddenBoxes,
         hideSystemNavBar,
-        hideAllMomentTitles,
-        cloudinaryCloudName,
-        cloudinaryUploadPreset,
-        isSyncing,
-        syncStatusMessage
+        hideAllMomentTitles
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val albums = values[0] as List<AlbumWithMoments>
+        val selectedId = values[1] as String
+        val dark = values[2] as Boolean
+        val showHidden = values[3] as Boolean
+        val hideNav = values[4] as Boolean
+        val hideTitles = values[5] as Boolean
+
         val sorted = albums.map { item ->
             item.copy(moments = item.moments.sortedBy { it.sortOrder })
         }
         MomentsUiState(
             albums = sorted,
-            activeAlbumId = values[1] as String,
-            isNightGarden = values[2] as Boolean,
-            showHiddenBoxes = values[3] as Boolean,
-            hideSystemNavBar = values[4] as Boolean,
-            hideAllMomentTitles = values[5] as Boolean,
-            cloudinaryCloudName = values[6] as String,
-            cloudinaryUploadPreset = values[7] as String,
-            isSyncing = values[8] as Boolean,
-            syncStatusMessage = values[9] as String?
+            activeAlbumId = selectedId,
+            isNightGarden = dark,
+            showHiddenBoxes = showHidden,
+            hideSystemNavBar = hideNav,
+            hideAllMomentTitles = hideTitles
         )
     }.stateIn(
         scope = viewModelScope,
@@ -89,20 +77,9 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             isNightGarden = isNightGarden.value,
             showHiddenBoxes = showHiddenBoxes.value,
             hideSystemNavBar = hideSystemNavBar.value,
-            hideAllMomentTitles = hideAllMomentTitles.value,
-            cloudinaryCloudName = cloudinaryCloudName.value,
-            cloudinaryUploadPreset = cloudinaryUploadPreset.value
+            hideAllMomentTitles = hideAllMomentTitles.value
         )
     )
-
-    init {
-        syncManager.startListeningAllSharedAlbums()
-    }
-
-    override fun onCleared() {
-        syncManager.stopAllListeners()
-        super.onCleared()
-    }
 
     fun selectAlbum(id: String) {
         activeAlbumId.value = id
@@ -131,21 +108,6 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         val next = !hideAllMomentTitles.value
         hideAllMomentTitles.value = next
         prefs.edit().putBoolean(KEY_HIDE_MOMENT_TITLES, next).apply()
-    }
-
-    fun updateCloudinaryConfig(cloudName: String, uploadPreset: String) {
-        val cleanName = cloudName.trim()
-        val cleanPreset = uploadPreset.trim()
-        cloudinaryCloudName.value = cleanName
-        cloudinaryUploadPreset.value = cleanPreset
-        prefs.edit()
-            .putString(KEY_CLOUD_NAME, cleanName)
-            .putString(KEY_UPLOAD_PRESET, cleanPreset)
-            .apply()
-    }
-
-    fun clearSyncStatus() {
-        syncStatusMessage.value = null
     }
 
     fun addMoments(
@@ -181,27 +143,11 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
                         aspectRatio = meta.aspectRatio,
                         story = story.trim(),
                         imageUri = uri.toString(),
-                        sortOrder = baseOrder + idx,
-                        remoteId = if (current.album.isShared) "m-$now-$idx" else null
+                        sortOrder = baseOrder + idx
                     )
                 }
             }
             dao.insertMoments(newMoments)
-
-            if (current.album.isShared) {
-                isSyncing.value = true
-                runCatching {
-                    syncManager.pushNewMoments(
-                        album = current.album,
-                        moments = newMoments,
-                        cloudName = cloudinaryCloudName.value,
-                        uploadPreset = cloudinaryUploadPreset.value
-                    )
-                }.onFailure { err ->
-                    syncStatusMessage.value = err.message ?: "Cloud upload failed."
-                }
-                isSyncing.value = false
-            }
         }
     }
 
@@ -250,39 +196,6 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun shareAlbum(albumWithMoments: AlbumWithMoments) {
-        viewModelScope.launch {
-            isSyncing.value = true
-            runCatching {
-                syncManager.sharePersonalAlbum(
-                    albumWithMoments = albumWithMoments,
-                    cloudName = cloudinaryCloudName.value,
-                    uploadPreset = cloudinaryUploadPreset.value
-                )
-            }.onSuccess { code ->
-                syncStatusMessage.value = "Shared! Invite code: $code"
-            }.onFailure { err ->
-                syncStatusMessage.value = err.message ?: "Could not share album."
-            }
-            isSyncing.value = false
-        }
-    }
-
-    fun joinSharedAlbum(code: String) {
-        viewModelScope.launch {
-            isSyncing.value = true
-            runCatching {
-                syncManager.joinByCode(code)
-            }.onSuccess { localId ->
-                selectAlbum(localId)
-                syncStatusMessage.value = "Joined shared album ${code.trim().uppercase()}"
-            }.onFailure { err ->
-                syncStatusMessage.value = err.message ?: "Could not join album."
-            }
-            isSyncing.value = false
-        }
-    }
-
     fun updateMoment(
         moment: MomentEntity,
         newTitle: String,
@@ -291,41 +204,26 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         newStory: String
     ) {
         viewModelScope.launch {
-            val updated = moment.copy(
-                title = newTitle.trim().ifEmpty { moment.title },
-                dateLabel = newDate.trim().ifEmpty { moment.dateLabel },
-                timeLabel = newTime.trim().ifEmpty { moment.timeLabel },
-                story = newStory.trim()
+            dao.updateMoment(
+                moment.copy(
+                    title = newTitle.trim().ifEmpty { moment.title },
+                    dateLabel = newDate.trim().ifEmpty { moment.dateLabel },
+                    timeLabel = newTime.trim().ifEmpty { moment.timeLabel },
+                    story = newStory.trim()
+                )
             )
-            dao.updateMoment(updated)
-
-            val parentAlbum = uiState.value.albums.firstOrNull { it.album.id == moment.albumId }?.album
-            if (parentAlbum != null && parentAlbum.isShared) {
-                runCatching { syncManager.pushMomentUpdate(parentAlbum, updated) }
-            }
         }
     }
 
     fun updateAlbum(album: AlbumEntity) {
         viewModelScope.launch {
             dao.updateAlbum(album)
-            if (album.isShared) {
-                runCatching {
-                    syncManager.pushAlbumUpdate(album, cloudinaryCloudName.value, cloudinaryUploadPreset.value)
-                }.onFailure { err ->
-                    syncStatusMessage.value = err.message ?: "Could not sync album changes."
-                }
-            }
         }
     }
 
     fun deleteAlbum(album: AlbumEntity) {
         viewModelScope.launch {
-            if (album.isShared) {
-                syncManager.leaveOrDeleteSharedAlbum(album)
-            } else {
-                dao.deleteAlbum(album)
-            }
+            dao.deleteAlbum(album)
             if (activeAlbumId.value == album.id) {
                 selectAlbum("")
             }
@@ -349,12 +247,7 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
 
     fun toggleMomentTitleVisibility(moment: MomentEntity) {
         viewModelScope.launch {
-            val updated = moment.copy(showTitle = !moment.showTitle)
-            dao.updateMoment(updated)
-            val parentAlbum = uiState.value.albums.firstOrNull { it.album.id == moment.albumId }?.album
-            if (parentAlbum != null && parentAlbum.isShared) {
-                runCatching { syncManager.pushMomentUpdate(parentAlbum, updated) }
-            }
+            dao.updateMoment(moment.copy(showTitle = !moment.showTitle))
         }
     }
 
@@ -375,7 +268,5 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         private const val KEY_SHOW_HIDDEN = "show_hidden_boxes"
         private const val KEY_HIDE_NAV_BAR = "hide_system_nav_bar"
         private const val KEY_HIDE_MOMENT_TITLES = "hide_all_moment_titles"
-        private const val KEY_CLOUD_NAME = "cloudinary_cloud_name"
-        private const val KEY_UPLOAD_PRESET = "cloudinary_upload_preset"
     }
 }

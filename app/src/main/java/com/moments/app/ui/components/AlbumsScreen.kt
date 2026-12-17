@@ -17,9 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
@@ -30,13 +28,10 @@ import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.GroupAdd
-import androidx.compose.material.icons.rounded.People
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,7 +54,6 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.moments.app.data.AlbumWithMoments
-import com.moments.app.data.CloudinaryUploader
 import com.moments.app.ui.theme.MomentsPalette
 
 fun String.limitTitle(maxChars: Int = 25): String {
@@ -74,7 +68,6 @@ fun AlbumsScreen(
     isNightGarden: Boolean,
     onSelectAlbum: (String) -> Unit,
     onEditAlbum: (AlbumWithMoments) -> Unit,
-    onJoinShared: () -> Unit,
     onBack: () -> Unit,
     onNewAlbum: () -> Unit
 ) {
@@ -86,9 +79,6 @@ fun AlbumsScreen(
         Brush.verticalGradient(listOf(MomentsPalette.PaperMicaFallback, MomentsPalette.PaperMica))
     }
     val micaBorder = if (isNightGarden) MomentsPalette.NightMicaTopBorder else MomentsPalette.PaperMicaTopBorder
-
-    val sharedAlbums = remember(albums) { albums.filter { it.album.isShared } }
-    val personalAlbums = remember(albums) { albums.filter { !it.album.isShared } }
 
     Surface(
         color = bgColor,
@@ -153,127 +143,52 @@ fun AlbumsScreen(
                     }
                 }
 
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    contentPadding = PaddingValues(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    // Section 1: Shared Albums (on top)
-                    item(span = { GridItemSpan(2) }, key = "header-shared") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.People,
-                                    contentDescription = null,
-                                    tint = budColor,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "SHARED VINES",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                            }
-
-                            OutlinedButton(
-                                onClick = onJoinShared,
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                            ) {
-                                Icon(Icons.Rounded.GroupAdd, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text("Join Code", style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-
-                    if (sharedAlbums.isEmpty()) {
-                        item(span = { GridItemSpan(2) }, key = "empty-shared") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .border(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f),
-                                        RoundedCornerShape(16.dp)
-                                    )
-                                    .clickable(onClick = onJoinShared)
-                                    .padding(14.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Join a friend's album with a 6-character code, or tap Edit on any personal album to share it.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                    } else {
-                        items(sharedAlbums, key = { it.album.id }) { item ->
-                            HerbariumAlbumCard(
-                                item = item,
-                                isSelected = item.album.id == activeAlbumId,
-                                budColor = budColor,
-                                onClick = { onSelectAlbum(item.album.id) },
-                                onEditClick = { onEditAlbum(item) }
-                            )
-                        }
-                    }
-
-                    // Section 2: Personal Albums (below)
-                    item(span = { GridItemSpan(2) }, key = "header-personal") {
-                        Text(
-                            text = "PERSONAL VINES",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.padding(top = 8.dp)
+                if (albums.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Eco,
+                            contentDescription = null,
+                            tint = budColor,
+                            modifier = Modifier.size(44.dp)
                         )
-                    }
-
-                    if (personalAlbums.isEmpty()) {
-                        item(span = { GridItemSpan(2) }, key = "empty-personal") {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Eco,
-                                    contentDescription = null,
-                                    tint = budColor,
-                                    modifier = Modifier.size(36.dp)
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "No personal albums yet",
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Button(onClick = onNewAlbum, shape = CircleShape) {
-                                    Text("Plant First Album")
-                                }
-                            }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "No pressed albums yet",
+                            style = MaterialTheme.typography.headlineSmall,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Plant your first album to start growing your creeper collection.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        Button(onClick = onNewAlbum, shape = CircleShape) {
+                            Text("Plant First Album")
                         }
-                    } else {
-                        items(personalAlbums, key = { it.album.id }) { item ->
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        contentPadding = PaddingValues(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(albums, key = { it.album.id }) { item ->
+                            val isSelected = item.album.id == activeAlbumId
                             HerbariumAlbumCard(
                                 item = item,
-                                isSelected = item.album.id == activeAlbumId,
+                                isSelected = isSelected,
+                                isNightGarden = isNightGarden,
                                 budColor = budColor,
                                 onClick = { onSelectAlbum(item.album.id) },
                                 onEditClick = { onEditAlbum(item) }
@@ -290,13 +205,13 @@ fun AlbumsScreen(
 private fun HerbariumAlbumCard(
     item: AlbumWithMoments,
     isSelected: Boolean,
+    isNightGarden: Boolean,
     budColor: Color,
     onClick: () -> Unit,
     onEditClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val rawCoverUri = item.album.coverUri ?: item.moments.firstOrNull()?.imageUri
-    val coverUri = rawCoverUri?.let { CloudinaryUploader.thumbnailUrl(it, 640) }
+    val coverUri = item.album.coverUri ?: item.moments.firstOrNull()?.imageUri
     val tilt = if (item.album.id.hashCode() % 2 == 0) -0.9f else 0.9f
     val imageModel = remember(coverUri) {
         ImageRequest.Builder(context)
@@ -306,16 +221,27 @@ private fun HerbariumAlbumCard(
             .build()
     }
 
+    val cardBgColor = when {
+        isSelected && isNightGarden -> MomentsPalette.GoldLeaf
+        isSelected -> MomentsPalette.Forest
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val titleColor = when {
+        isSelected && isNightGarden -> MomentsPalette.NightBg
+        isSelected -> MomentsPalette.PaperBg
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 5.dp,
+        color = cardBgColor,
+        shadowElevation = if (isSelected) 8.dp else 5.dp,
         modifier = Modifier
             .fillMaxWidth()
             .rotate(tilt)
             .border(
                 width = if (isSelected) 1.6.dp else 1.dp,
-                color = if (isSelected) budColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                color = if (isSelected) cardBgColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                 shape = RoundedCornerShape(18.dp)
             )
             .bounceClick(onClick = onClick)
@@ -368,30 +294,11 @@ private fun HerbariumAlbumCard(
                     )
                 }
 
-                // 6-char share code pill if shared
-                val code = item.album.shareCode
-                if (item.album.isShared && !code.isNullOrBlank()) {
-                    Surface(
-                        shape = CircleShape,
-                        color = budColor,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(6.dp)
-                    ) {
-                        Text(
-                            text = code,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.Black,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-
                 if (isSelected) {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = "Active",
-                        tint = budColor,
+                        tint = if (isNightGarden) MomentsPalette.GoldLeaf else MomentsPalette.PaperBg,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(6.dp)
@@ -424,6 +331,7 @@ private fun HerbariumAlbumCard(
             Text(
                 text = item.album.title.limitTitle(25),
                 style = MaterialTheme.typography.headlineSmall,
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -44,9 +45,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
-import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.LocationOn
@@ -91,7 +92,6 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import com.moments.app.data.AlbumEntity
 import com.moments.app.data.AlbumWithMoments
-import com.moments.app.data.CloudinaryUploader
 import com.moments.app.data.MomentEntity
 import com.moments.app.ui.components.AddMomentDialog
 import com.moments.app.ui.components.AlbumsScreen
@@ -99,7 +99,6 @@ import com.moments.app.ui.components.CreeperVineSegment
 import com.moments.app.ui.components.EditAlbumDialog
 import com.moments.app.ui.components.EditBoxDialog
 import com.moments.app.ui.components.GardenAtmosphereOverlay
-import com.moments.app.ui.components.JoinSharedAlbumDialog
 import com.moments.app.ui.components.LightboxDialog
 import com.moments.app.ui.components.NewAlbumDialog
 import com.moments.app.ui.components.SettingsDialog
@@ -182,10 +181,6 @@ fun MomentsScreen(
     onToggleShowHiddenBoxes: () -> Unit,
     onToggleHideSystemNavBar: () -> Unit,
     onToggleHideAllMomentTitles: () -> Unit,
-    onUpdateCloudinaryConfig: (String, String) -> Unit,
-    onShareAlbum: (AlbumWithMoments) -> Unit,
-    onJoinSharedAlbum: (String) -> Unit,
-    onClearSyncStatus: () -> Unit,
     onAddMoments: (String, String, String, String, List<Uri>) -> Unit,
     onCreateAlbum: (String, String, String, List<Uri>) -> Unit,
     onUpdateMoment: (MomentEntity, String, String, String, String) -> Unit,
@@ -241,7 +236,6 @@ fun MomentsScreen(
 
     var showMoreAlbumsScreen by remember { mutableStateOf(false) }
     var editingHerbariumAlbumId by remember { mutableStateOf<String?>(null) }
-    var showJoinSharedDialog by remember { mutableStateOf(false) }
     var lightboxStartIndex by remember { mutableStateOf<Int?>(null) }
     var showAddMenu by remember { mutableStateOf(false) }
     var showAddMomentDialog by remember { mutableStateOf(false) }
@@ -282,7 +276,6 @@ fun MomentsScreen(
                 scope.launch { listState.scrollToItem(0) }
             },
             onEditAlbum = { albumItem -> editingHerbariumAlbumId = albumItem.album.id },
-            onJoinShared = { showJoinSharedDialog = true },
             onBack = { showMoreAlbumsScreen = false },
             onNewAlbum = { showNewAlbumDialog = true }
         )
@@ -507,9 +500,10 @@ fun MomentsScreen(
                     }
                 }
 
-                // Bottom-most Windows 11 Mica Glass Navigation Pill (Plant Logo + Current Title + More)
+                // Bottom-most Windows 11 Mica Glass Navigation Pill (Plant Logo + Current Title + Stacked Album Icon)
                 MicaBottomNavPill(
                     currentAlbumTitle = activeAlbum?.album?.title?.limitTitle(25) ?: "Moments",
+                    albums = uiState.albums,
                     hazeState = hazeState,
                     micaStyle = micaStyle,
                     micaBorderBrush = micaBorderBrush,
@@ -631,25 +625,11 @@ fun MomentsScreen(
             showHiddenBoxes = uiState.showHiddenBoxes,
             hideSystemNavBar = uiState.hideSystemNavBar,
             hideAllMomentTitles = uiState.hideAllMomentTitles,
-            cloudinaryCloudName = uiState.cloudinaryCloudName,
-            cloudinaryUploadPreset = uiState.cloudinaryUploadPreset,
             onToggleNightGarden = onToggleNightGarden,
             onToggleShowHiddenBoxes = onToggleShowHiddenBoxes,
             onToggleHideSystemNavBar = onToggleHideSystemNavBar,
             onToggleHideAllMomentTitles = onToggleHideAllMomentTitles,
-            onSaveCloudinaryConfig = onUpdateCloudinaryConfig,
             onDismiss = { showSettingsDialog = false }
-        )
-    }
-
-    // Join Shared Album Dialog
-    if (showJoinSharedDialog) {
-        JoinSharedAlbumDialog(
-            onJoin = { code ->
-                onJoinSharedAlbum(code)
-                showMoreAlbumsScreen = false
-            },
-            onDismiss = { showJoinSharedDialog = false }
         )
     }
 
@@ -663,41 +643,9 @@ fun MomentsScreen(
             onSave = { updated -> onUpdateAlbum(updated) },
             onPickDeviceCover = onSetAlbumCoverFromDevice,
             onUpdateCoverCrop = onUpdateAlbumCoverCrop,
-            onShareAlbum = onShareAlbum,
             onDelete = { toDelete -> onDeleteAlbum(toDelete) },
             onDismiss = { editingHerbariumAlbumId = null }
         )
-    }
-
-    // Sync status banner
-    val statusMsg = if (uiState.isSyncing) "Syncing shared vine..." else uiState.syncStatusMessage
-    if (!statusMsg.isNullOrBlank()) {
-        LaunchedEffect(statusMsg, uiState.isSyncing) {
-            if (!uiState.isSyncing) {
-                delay(3200)
-                onClearSyncStatus()
-            }
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(top = 52.dp),
-            contentAlignment = Alignment.TopCenter
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                shadowElevation = 6.dp
-            ) {
-                Text(
-                    text = statusMsg,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-            }
-        }
     }
 }
 
@@ -781,12 +729,19 @@ private fun MicaCircleButton(
 @Composable
 private fun MicaBottomNavPill(
     currentAlbumTitle: String,
+    albums: List<AlbumWithMoments>,
     hazeState: HazeState,
     micaStyle: HazeStyle,
     micaBorderBrush: Brush,
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val firstAlbum = albums.getOrNull(0)
+    val secondAlbum = albums.getOrNull(1)
+    val firstCover = firstAlbum?.let { it.album.coverUri ?: it.moments.firstOrNull()?.imageUri }
+    val secondCover = secondAlbum?.let { it.album.coverUri ?: it.moments.firstOrNull()?.imageUri }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -825,29 +780,76 @@ private fun MicaBottomNavPill(
                 .padding(start = 10.dp, end = 8.dp)
         )
 
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+        // Stacked Mini Album Covers Button (replaces "More")
+        Box(
             modifier = Modifier
-                .clip(CircleShape)
-                .bounceClick(pressedScale = 0.92f, onClick = onMoreClick)
+                .size(width = 42.dp, height = 34.dp)
+                .bounceClick(pressedScale = 0.90f, onClick = onMoreClick),
+            contentAlignment = Alignment.Center
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            // Back card (2nd album cover, or soft botanical backing card)
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .size(width = 23.dp, height = 26.dp)
+                    .offset(x = (-5).dp, y = (-1).dp)
+                    .graphicsLayer { rotationZ = -9f }
+                    .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoStories,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = "More",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.primary
-                )
+                if (secondCover != null) {
+                    val secondModel = remember(secondCover) {
+                        ImageRequest.Builder(context)
+                            .data(secondCover)
+                            .size(120)
+                            .precision(Precision.INEXACT)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = secondModel,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            // Front card (1st album cover, or botanical Eco icon)
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shadowElevation = 4.dp,
+                modifier = Modifier
+                    .size(width = 23.dp, height = 26.dp)
+                    .offset(x = 5.dp, y = 1.dp)
+                    .graphicsLayer { rotationZ = 6f }
+                    .border(1.2.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(6.dp))
+            ) {
+                if (firstCover != null) {
+                    val firstModel = remember(firstCover) {
+                        ImageRequest.Builder(context)
+                            .data(firstCover)
+                            .size(120)
+                            .precision(Precision.INEXACT)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = firstModel,
+                        contentDescription = "All Albums",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Eco,
+                            contentDescription = "All Albums",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -1214,10 +1216,9 @@ private fun PhotoPrintCard(
         label = "uncropTilt"
     )
 
-    val thumbUrl = CloudinaryUploader.thumbnailUrl(moment.imageUri, 640)
-    val imageModel = remember(thumbUrl) {
+    val imageModel = remember(moment.imageUri) {
         ImageRequest.Builder(context)
-            .data(thumbUrl)
+            .data(moment.imageUri)
             .size(640)
             .precision(Precision.INEXACT)
             .build()

@@ -31,17 +31,13 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Collections
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Title
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -71,8 +67,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -507,18 +501,12 @@ fun SettingsDialog(
     showHiddenBoxes: Boolean,
     hideSystemNavBar: Boolean,
     hideAllMomentTitles: Boolean,
-    cloudinaryCloudName: String,
-    cloudinaryUploadPreset: String,
     onToggleNightGarden: () -> Unit,
     onToggleShowHiddenBoxes: () -> Unit,
     onToggleHideSystemNavBar: () -> Unit,
     onToggleHideAllMomentTitles: () -> Unit,
-    onSaveCloudinaryConfig: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var cloudName by remember(cloudinaryCloudName) { mutableStateOf(cloudinaryCloudName) }
-    var uploadPreset by remember(cloudinaryUploadPreset) { mutableStateOf(cloudinaryUploadPreset) }
-
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -658,41 +646,6 @@ fun SettingsDialog(
                     )
                 }
 
-                // Cloudinary Free-Tier Config for Shared Albums
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CloudUpload,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "SHARED CLOUDINARY MEDIA",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = cloudName,
-                        onValueChange = { cloudName = it },
-                        label = { Text("Cloud Name") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = uploadPreset,
-                        onValueChange = { uploadPreset = it },
-                        label = { Text("Upload Preset") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
                 Text(
                     text = "Moments v1.0 • Open-source botanical creeper album viewer.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -703,13 +656,7 @@ fun SettingsDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    Button(
-                        onClick = {
-                            onSaveCloudinaryConfig(cloudName, uploadPreset)
-                            onDismiss()
-                        },
-                        shape = CircleShape
-                    ) {
+                    Button(onClick = onDismiss, shape = CircleShape) {
                         Text("Done")
                     }
                 }
@@ -804,11 +751,9 @@ fun EditAlbumDialog(
     onSave: (AlbumEntity) -> Unit,
     onPickDeviceCover: (AlbumEntity, Uri) -> Unit,
     onUpdateCoverCrop: (AlbumEntity, Float, Float, Float) -> Unit,
-    onShareAlbum: (AlbumWithMoments) -> Unit,
     onDelete: (AlbumEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val clipboard = LocalClipboardManager.current
     val album = albumWithMoments.album
     var title by remember(album.id) { mutableStateOf(album.title) }
     var location by remember(album.id) { mutableStateOf(album.location) }
@@ -946,45 +891,10 @@ fun EditAlbumDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (album.isShared && !album.shareCode.isNullOrBlank()) {
-                        OutlinedButton(
-                            onClick = { clipboard.setText(AnnotatedString(album.shareCode)) },
-                            shape = CircleShape
-                        ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Code: ${album.shareCode}")
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = {
-                                onShareAlbum(albumWithMoments)
-                                onDismiss()
-                            },
-                            shape = CircleShape
-                        ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Share (6-Char Code)")
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
                         .padding(top = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val deleteLabel = when {
-                        album.isShared && !album.isCreator -> if (confirmDelete) "Leave?" else "Leave"
-                        else -> if (confirmDelete) "Confirm?" else "Delete"
-                    }
                     OutlinedButton(
                         onClick = {
                             if (!confirmDelete) {
@@ -1001,7 +911,7 @@ fun EditAlbumDialog(
                     ) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text(deleteLabel)
+                        Text(if (confirmDelete) "Confirm?" else "Delete")
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1139,77 +1049,6 @@ fun CoverCropDialog(
                         ) {
                             Text("Apply")
                         }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun JoinSharedAlbumDialog(
-    onJoin: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var code by remember { mutableStateOf("") }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.GroupAdd,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.tertiary
-                    )
-                    Text(
-                        text = "JOIN SHARED VINE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
-                Text("Enter 6-Character Code", style = MaterialTheme.typography.headlineSmall)
-
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { raw ->
-                        val cleaned = raw.uppercase().filter { it.isLetterOrDigit() }.take(6)
-                        code = cleaned
-                    },
-                    label = { Text("Referral Code (${code.length}/6)") },
-                    placeholder = { Text("e.g. M7K4P2") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
-                    Button(
-                        onClick = {
-                            if (code.length == 6) {
-                                onJoin(code)
-                                onDismiss()
-                            }
-                        },
-                        enabled = code.length == 6,
-                        shape = CircleShape
-                    ) {
-                        Text("Join Album")
                     }
                 }
             }
