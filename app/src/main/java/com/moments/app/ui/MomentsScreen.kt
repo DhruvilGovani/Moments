@@ -228,7 +228,7 @@ fun MomentsScreen(
     )
 
     var showMoreAlbumsScreen by remember { mutableStateOf(false) }
-    var editingHerbariumAlbum by remember { mutableStateOf<AlbumWithMoments?>(null) }
+    var editingHerbariumAlbumId by remember { mutableStateOf<String?>(null) }
     var lightboxStartIndex by remember { mutableStateOf<Int?>(null) }
     var showAddMenu by remember { mutableStateOf(false) }
     var showAddMomentDialog by remember { mutableStateOf(false) }
@@ -259,7 +259,7 @@ fun MomentsScreen(
                 showMoreAlbumsScreen = false
                 scope.launch { listState.scrollToItem(0) }
             },
-            onEditAlbum = { albumItem -> editingHerbariumAlbum = albumItem },
+            onEditAlbum = { albumItem -> editingHerbariumAlbumId = albumItem.album.id },
             onBack = { showMoreAlbumsScreen = false },
             onNewAlbum = { showNewAlbumDialog = true }
         )
@@ -607,6 +607,9 @@ fun MomentsScreen(
     }
 
     // Edit Herbarium Album Dialog
+    val editingHerbariumAlbum = editingHerbariumAlbumId?.let { id ->
+        uiState.albums.firstOrNull { it.album.id == id }
+    }
     editingHerbariumAlbum?.let { albumItem ->
         EditAlbumDialog(
             albumWithMoments = albumItem,
@@ -614,7 +617,7 @@ fun MomentsScreen(
             onPickDeviceCover = onSetAlbumCoverFromDevice,
             onUpdateCoverCrop = onUpdateAlbumCoverCrop,
             onDelete = { toDelete -> onDeleteAlbum(toDelete) },
-            onDismiss = { editingHerbariumAlbum = null }
+            onDismiss = { editingHerbariumAlbumId = null }
         )
     }
 }
@@ -735,10 +738,10 @@ private fun MicaBottomNavPill(
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
+            textAlign = TextAlign.Start,
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 12.dp)
+                .padding(start = 10.dp, end = 8.dp)
         )
 
         Surface(

@@ -760,6 +760,9 @@ fun EditAlbumDialog(
     var season by remember(album.id) { mutableStateOf(album.season) }
     var subtitle by remember(album.id) { mutableStateOf(album.subtitle) }
     var selectedCover by remember(album.id) { mutableStateOf(album.coverUri) }
+    var coverBiasX by remember(album.id) { mutableStateOf(album.coverBiasX) }
+    var coverBiasY by remember(album.id) { mutableStateOf(album.coverBiasY) }
+    var coverScale by remember(album.id) { mutableStateOf(album.coverScale) }
     var showCropDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -922,7 +925,10 @@ fun EditAlbumDialog(
                                             location = location.trim().ifEmpty { "Personal Journal" },
                                             season = season.trim().ifEmpty { "2026" },
                                             subtitle = subtitle.trim(),
-                                            coverUri = selectedCover
+                                            coverUri = selectedCover,
+                                            coverBiasX = coverBiasX,
+                                            coverBiasY = coverBiasY,
+                                            coverScale = coverScale
                                         )
                                     )
                                     onDismiss()
@@ -941,10 +947,13 @@ fun EditAlbumDialog(
     if (showCropDialog && effectiveCover != null) {
         CoverCropDialog(
             imageUri = effectiveCover,
-            initialBiasX = album.coverBiasX,
-            initialBiasY = album.coverBiasY,
-            initialScale = album.coverScale,
+            initialBiasX = coverBiasX,
+            initialBiasY = coverBiasY,
+            initialScale = coverScale,
             onSave = { bx, by, sc ->
+                coverBiasX = bx
+                coverBiasY = by
+                coverScale = sc
                 onUpdateCoverCrop(album.copy(coverUri = selectedCover), bx, by, sc)
                 showCropDialog = false
             },
