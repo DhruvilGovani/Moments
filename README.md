@@ -64,8 +64,6 @@ Open the project in Android Studio (AGP / JDK 17, `minSdk 26`, `compileSdk 35`) 
 ./gradlew assembleDebug
 ```
 
-An earlier standalone HTML5 prototype is also included at [`index.html`](index.html) for quick browser previewing.
-
 ---
 
 ## Developer
