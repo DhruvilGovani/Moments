@@ -47,7 +47,9 @@ data class MomentEntity(
     val story: String,
     val imageUri: String,
     val sortOrder: Int,
-    val showTitle: Boolean = true
+    val showTitle: Boolean = true,
+    val isVideo: Boolean = false,
+    val durationMs: Long = 0L
 )
 
 data class AlbumWithMoments(

@@ -1,6 +1,7 @@
 package com.moments.app.ui.components
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -71,12 +72,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.request.videoFrameMillis
+import coil.size.Precision
 import com.moments.app.data.AlbumEntity
 import com.moments.app.data.AlbumWithMoments
 import com.moments.app.data.MomentEntity
@@ -84,7 +88,7 @@ import com.moments.app.ui.theme.MomentsPalette
 import kotlinx.coroutines.launch
 
 @Composable
-fun LightboxDialog(
+fun LightboxOverlay(
     albumTitle: String,
     moments: List<MomentEntity>,
     initialIndex: Int,
@@ -96,6 +100,9 @@ fun LightboxDialog(
         LaunchedEffect(Unit) { onDismiss() }
         return
     }
+    BackHandler(onBack = onDismiss)
+
+    val context = LocalContext.current
     val pagerState = rememberPagerState(
         initialPage = initialIndex.coerceIn(0, moments.lastIndex),
         pageCount = { moments.size }
@@ -110,136 +117,168 @@ fun LightboxDialog(
     var panX by remember(currentMoment.id) { mutableStateOf(0f) }
     var panY by remember(currentMoment.id) { mutableStateOf(0f) }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xF5101512))
+            .pointerInput(Unit) { detectTapGestures { } }
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xF5101512))
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween
+            // Clean Top Bar (exact 38dp buttons with 8dp spacing, no overlap)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Clean Top Bar
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Eco,
+                        contentDescription = null,
+                        tint = MomentsPalette.Sage,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "${String.format("%02d", safePage + 1)} / ${String.format("%02d", moments.size)} • ${albumTitle.limitTitle(16)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFB5BEB8)
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .clickable { showEditSheet = true },
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Eco,
-                            contentDescription = null,
-                            tint = MomentsPalette.Sage,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "${String.format("%02d", safePage + 1)} / ${String.format("%02d", moments.size)} • ${albumTitle.limitTitle(18)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFB5BEB8)
+                            imageVector = Icons.Rounded.EditNote,
+                            contentDescription = "Edit sprout",
+                            tint = MomentsPalette.GoldLeaf,
+                            modifier = Modifier.size(19.dp)
                         )
                     }
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Edit note/details button
-                        IconButton(
-                            onClick = { showEditSheet = true },
+                    if (!confirmDelete) {
+                        Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.12f))
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .clickable { confirmDelete = true },
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.EditNote,
-                                contentDescription = "Edit sprout",
-                                tint = MomentsPalette.GoldLeaf,
-                                modifier = Modifier.size(19.dp)
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete sprout",
+                                tint = Color(0xFFFF8A80),
+                                modifier = Modifier.size(18.dp)
                             )
                         }
-
-                        // Delete Sprout (2-tap safe confirm)
-                        if (!confirmDelete) {
-                            IconButton(
-                                onClick = { confirmDelete = true },
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.12f))
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Delete sprout",
-                                    tint = Color(0xFFFF8A80),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        } else {
-                            Button(
-                                onClick = {
+                    } else {
+                        Surface(
+                            color = MaterialTheme.colorScheme.error,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .height(38.dp)
+                                .clip(CircleShape)
+                                .clickable {
                                     val deletingLast = moments.size <= 1
                                     onDeleteMoment(currentMoment)
                                     confirmDelete = false
                                     if (deletingLast) onDismiss()
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = Color.White
-                                ),
-                                shape = CircleShape,
-                                modifier = Modifier.height(36.dp)
+                                }
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text("Delete?", style = MaterialTheme.typography.labelSmall)
+                                Text("Delete?", style = MaterialTheme.typography.labelSmall, color = Color.White)
                             }
                         }
+                    }
 
-                        // Close button
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.12f))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
+            }
 
-                // Swipeable & Zoomable Photo Stage
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    HorizontalPager(
-                        state = pagerState,
-                        userScrollEnabled = zoomScale <= 1.05f,
-                        modifier = Modifier.fillMaxSize()
-                    ) { page ->
-                        val isCurrent = page == safePage
+            // Swipeable & Zoomable Photo / Video Stage
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    userScrollEnabled = zoomScale <= 1.05f,
+                    modifier = Modifier.fillMaxSize()
+                ) { page ->
+                    val pageMoment = moments[page]
+                    val isCurrent = page == safePage
+
+                    if (pageMoment.isVideo) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isCurrent) {
+                                MomentVideoPlayer(
+                                    uri = pageMoment.imageUri,
+                                    isPlaying = true,
+                                    showControls = true,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                val thumbReq = remember(pageMoment.imageUri) {
+                                    ImageRequest.Builder(context)
+                                        .data(pageMoment.imageUri)
+                                        .videoFrameMillis(1000)
+                                        .size(960)
+                                        .precision(Precision.INEXACT)
+                                        .build()
+                                }
+                                AsyncImage(
+                                    model = thumbReq,
+                                    contentDescription = pageMoment.title,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                    } else {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -278,8 +317,8 @@ fun LightboxDialog(
                             contentAlignment = Alignment.Center
                         ) {
                             AsyncImage(
-                                model = moments[page].imageUri,
-                                contentDescription = moments[page].title,
+                                model = pageMoment.imageUri,
+                                contentDescription = pageMoment.title,
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -295,69 +334,71 @@ fun LightboxDialog(
                             )
                         }
                     }
+                }
 
-                    if (moments.size > 1 && zoomScale <= 1.05f) {
-                        IconButton(
-                            onClick = {
+                if (moments.size > 1 && zoomScale <= 1.05f && !currentMoment.isVideo) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .clickable {
                                 val prev = (safePage - 1 + moments.size) % moments.size
                                 scope.launch { pagerState.animateScrollToPage(prev) }
                             },
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.45f))
-                        ) {
-                            Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous", tint = Color.White)
-                        }
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous", tint = Color.White)
+                    }
 
-                        IconButton(
-                            onClick = {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .clickable {
                                 val next = (safePage + 1) % moments.size
                                 scope.launch { pagerState.animateScrollToPage(next) }
                             },
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.45f))
-                        ) {
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = "Next", tint = Color.White)
-                        }
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = "Next", tint = Color.White)
                     }
                 }
+            }
 
-                // Clean Editorial Bottom Info (Tap to open clean Edit Sheet)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = 0.06f))
-                        .clickable { showEditSheet = true }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "${currentMoment.dateLabel} • ${currentMoment.timeLabel}".uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MomentsPalette.GoldLeaf
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = currentMoment.title.limitTitle(25),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = Color.White,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = currentMoment.story.ifBlank { "Tap to add a memory note..." },
-                        style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
-                        color = if (currentMoment.story.isBlank()) Color(0xFF8C9690) else Color(0xFFD6D3CD),
-                        textAlign = TextAlign.Center,
-                        maxLines = 3
-                    )
-                }
+            // Clean Editorial Bottom Info (always above Android nav bar, never cut off)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+                    .clickable { showEditSheet = true }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "${currentMoment.dateLabel} • ${currentMoment.timeLabel}".uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MomentsPalette.GoldLeaf
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = currentMoment.title.limitTitle(25),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = currentMoment.story.ifBlank { "Tap to add a memory note..." },
+                    style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
+                    color = if (currentMoment.story.isBlank()) Color(0xFF9AA39E) else Color(0xFFD6D3CD),
+                    textAlign = TextAlign.Center,
+                    maxLines = 3
+                )
             }
         }
     }
@@ -493,7 +534,7 @@ fun AddMomentDialog(
                         .clip(RoundedCornerShape(16.dp))
                         .border(1.5.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                         .clickable {
-                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -505,9 +546,9 @@ fun AddMomentDialog(
                         )
                         Text(
                             text = when (selectedUris.size) {
-                                0 -> "Pick photos from device *"
-                                1 -> "1 photo selected"
-                                else -> "${selectedUris.size} photos selected"
+                                0 -> "Pick photos & videos *"
+                                1 -> "1 item selected"
+                                else -> "${selectedUris.size} items selected"
                             },
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -634,7 +675,7 @@ fun NewAlbumDialog(
                         .clip(RoundedCornerShape(16.dp))
                         .border(1.5.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                         .clickable {
-                            multiPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            multiPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -645,7 +686,7 @@ fun NewAlbumDialog(
                             tint = MaterialTheme.colorScheme.secondary
                         )
                         Text(
-                            text = if (selectedUris.isNotEmpty()) "${selectedUris.size} photos ready to weave" else "Select multiple photos",
+                            text = if (selectedUris.isNotEmpty()) "${selectedUris.size} items ready to weave" else "Select photos & videos",
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }

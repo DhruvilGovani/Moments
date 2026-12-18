@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.request.videoFrameMillis
 import coil.size.Precision
 import com.moments.app.data.AlbumWithMoments
 import com.moments.app.ui.theme.MomentsPalette
@@ -205,11 +206,14 @@ private fun HerbariumAlbumCard(
     onEditClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val coverUri = item.album.coverUri ?: item.moments.firstOrNull()?.imageUri
+    val firstMoment = item.moments.firstOrNull()
+    val coverUri = item.album.coverUri ?: firstMoment?.imageUri
+    val isCoverVideo = item.album.coverUri == null && (firstMoment?.isVideo == true)
     val tilt = if (item.album.id.hashCode() % 2 == 0) -0.9f else 0.9f
-    val imageModel = remember(coverUri) {
+    val imageModel = remember(coverUri, isCoverVideo) {
         ImageRequest.Builder(context)
             .data(coverUri)
+            .apply { if (isCoverVideo) videoFrameMillis(800) }
             .size(640)
             .precision(Precision.INEXACT)
             .build()

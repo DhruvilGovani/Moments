@@ -75,8 +75,14 @@ dependencies {
     // EXIF metadata reading for photo timestamps and aspect ratio
     implementation("androidx.exifinterface:exifinterface:1.3.7")
 
-    // Coil for smooth async image loading
+    // Coil for smooth async image + video frame thumbnail loading
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("io.coil-kt:coil-video:2.7.0")
+
+    // Media3 ExoPlayer for timeline & fullscreen video playback
+    val media3Version = "1.5.0"
+    implementation("androidx.media3:media3-exoplayer:$media3Version")
+    implementation("androidx.media3:media3-ui:$media3Version")
 
     // Room for local album & moment persistence
     val roomVersion = "2.6.1"

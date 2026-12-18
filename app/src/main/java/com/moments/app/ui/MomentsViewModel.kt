@@ -146,7 +146,9 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
                         aspectRatio = meta.aspectRatio,
                         story = story.trim(),
                         imageUri = uri.toString(),
-                        sortOrder = baseOrder + idx
+                        sortOrder = baseOrder + idx,
+                        isVideo = meta.isVideo,
+                        durationMs = meta.durationMs
                     )
                 }
             }
@@ -187,7 +189,9 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
                         aspectRatio = meta.aspectRatio,
                         story = "",
                         imageUri = uri.toString(),
-                        sortOrder = idx
+                        sortOrder = idx,
+                        isVideo = meta.isVideo,
+                        durationMs = meta.durationMs
                     )
                 }
             }

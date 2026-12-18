@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Visibility
@@ -89,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.request.videoFrameMillis
 import coil.size.Precision
 import com.moments.app.data.AlbumEntity
 import com.moments.app.data.AlbumWithMoments
@@ -99,10 +101,12 @@ import com.moments.app.ui.components.CreeperVineSegment
 import com.moments.app.ui.components.EditAlbumDialog
 import com.moments.app.ui.components.EditBoxDialog
 import com.moments.app.ui.components.GardenAtmosphereOverlay
-import com.moments.app.ui.components.LightboxDialog
+import com.moments.app.ui.components.LightboxOverlay
+import com.moments.app.ui.components.MomentVideoPlayer
 import com.moments.app.ui.components.NewAlbumDialog
 import com.moments.app.ui.components.SettingsDialog
 import com.moments.app.ui.components.bounceClick
+import com.moments.app.ui.components.formatDuration
 import com.moments.app.ui.components.limitTitle
 import com.moments.app.ui.theme.CaveatHand
 import com.moments.app.ui.theme.MomentsPalette
@@ -367,6 +371,7 @@ fun MomentsScreen(
                                     moment = moment,
                                     photoOnRight = photoOnRight,
                                     isUncropped = idx == settledFocusedIndex,
+                                    isLightboxOpen = lightboxStartIndex != null,
                                     progressProvider = { computeSegmentProgress(listState, idx, momentCount) },
                                     pulseScaleProvider = { sharedPulseScale },
                                     isLast = idx == activeAlbum.moments.lastIndex,
@@ -514,6 +519,20 @@ fun MomentsScreen(
                         .navigationBarsPadding()
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 )
+
+                // Fullscreen Lightbox Overlay inside Activity window (respects system insets cleanly)
+                lightboxStartIndex?.let { startIdx ->
+                    if (activeAlbum != null) {
+                        LightboxOverlay(
+                            albumTitle = activeAlbum.album.title,
+                            moments = activeAlbum.moments,
+                            initialIndex = startIdx,
+                            onDismiss = { lightboxStartIndex = null },
+                            onSaveEdit = onUpdateMoment,
+                            onDeleteMoment = onDeleteMoment
+                        )
+                    }
+                }
             }
         }
     }
@@ -581,20 +600,6 @@ fun MomentsScreen(
             onDismiss = { activeBoxEdit = null }
         )
         null -> Unit
-    }
-
-    // Lightbox
-    lightboxStartIndex?.let { startIdx ->
-        if (activeAlbum != null) {
-            LightboxDialog(
-                albumTitle = activeAlbum.album.title,
-                moments = activeAlbum.moments,
-                initialIndex = startIdx,
-                onDismiss = { lightboxStartIndex = null },
-                onSaveEdit = onUpdateMoment,
-                onDeleteMoment = onDeleteMoment
-            )
-        }
     }
 
     // Add Moment Dialog
@@ -1033,6 +1038,7 @@ private fun CreeperTimelineRow(
     moment: MomentEntity,
     photoOnRight: Boolean,
     isUncropped: Boolean,
+    isLightboxOpen: Boolean,
     progressProvider: () -> Float,
     pulseScaleProvider: () -> Float,
     isLast: Boolean,
@@ -1073,6 +1079,7 @@ private fun CreeperTimelineRow(
                     moment = moment,
                     tiltDeg = -1.2f,
                     isUncropped = isUncropped,
+                    isLightboxOpen = isLightboxOpen,
                     onClick = onPhotoClick
                 )
             }
@@ -1101,6 +1108,7 @@ private fun CreeperTimelineRow(
                     moment = moment,
                     tiltDeg = 1.2f,
                     isUncropped = isUncropped,
+                    isLightboxOpen = isLightboxOpen,
                     onClick = onPhotoClick
                 )
             } else {
@@ -1199,6 +1207,7 @@ private fun PhotoPrintCard(
     moment: MomentEntity,
     tiltDeg: Float,
     isUncropped: Boolean,
+    isLightboxOpen: Boolean,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1220,13 +1229,18 @@ private fun PhotoPrintCard(
         label = "uncropTilt"
     )
 
-    val imageModel = remember(moment.imageUri) {
+    val imageModel = remember(moment.imageUri, moment.isVideo) {
         ImageRequest.Builder(context)
             .data(moment.imageUri)
+            .apply {
+                if (moment.isVideo) videoFrameMillis(800)
+            }
             .size(640)
             .precision(Precision.INEXACT)
             .build()
     }
+
+    val shouldPlayVideo = moment.isVideo && isUncropped && !isLightboxOpen
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -1244,16 +1258,55 @@ private fun PhotoPrintCard(
             .bounceClick(pressedScale = 0.95f, onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(6.dp)) {
-            AsyncImage(
-                model = imageModel,
-                contentDescription = moment.title.limitTitle(25),
-                contentScale = if (isUncropped) ContentScale.Fit else ContentScale.Crop,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(animatedRatio)
                     .clip(RoundedCornerShape(10.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-            )
+            ) {
+                AsyncImage(
+                    model = imageModel,
+                    contentDescription = moment.title.limitTitle(25),
+                    contentScale = if (isUncropped) ContentScale.Fit else ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                if (shouldPlayVideo) {
+                    MomentVideoPlayer(
+                        uri = moment.imageUri,
+                        isPlaying = true,
+                        showControls = false,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (moment.isVideo) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.62f),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Video",
+                                tint = Color.White,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = formatDuration(moment.durationMs),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.4.sp),
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = moment.timeLabel,
