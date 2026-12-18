@@ -197,6 +197,7 @@ fun MomentsScreen(
     onUpdateMoment: (MomentEntity, String, String, String, String) -> Unit,
     onUpdateAlbum: (AlbumEntity) -> Unit,
     onDeleteAlbum: (AlbumEntity) -> Unit,
+    onReorderAlbums: (List<String>) -> Unit,
     onSetAlbumCoverFromDevice: (AlbumEntity, Uri) -> Unit,
     onUpdateAlbumCoverCrop: (AlbumEntity, Float, Float, Float) -> Unit,
     onToggleMomentTitleVisibility: (MomentEntity) -> Unit,
@@ -302,6 +303,7 @@ fun MomentsScreen(
                 scope.launch { listState.scrollToItem(0) }
             },
             onEditAlbum = { albumItem -> editingHerbariumAlbumId = albumItem.album.id },
+            onReorderAlbums = onReorderAlbums,
             onBack = { showMoreAlbumsScreen = false },
             onNewAlbum = { showNewAlbumDialog = true }
         )

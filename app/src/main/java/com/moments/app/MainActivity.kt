@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
                     onUpdateMoment = viewModel::updateMoment,
                     onUpdateAlbum = viewModel::updateAlbum,
                     onDeleteAlbum = viewModel::deleteAlbum,
+                    onReorderAlbums = viewModel::reorderAlbums,
                     onSetAlbumCoverFromDevice = viewModel::setAlbumCoverFromDevice,
                     onUpdateAlbumCoverCrop = viewModel::updateAlbumCoverCrop,
                     onToggleMomentTitleVisibility = viewModel::toggleMomentTitleVisibility,

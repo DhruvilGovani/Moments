@@ -1,7 +1,10 @@
 package com.moments.app.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,32 +36,46 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.videoFrameMillis
 import coil.size.Precision
 import com.moments.app.data.AlbumWithMoments
 import com.moments.app.ui.theme.MomentsPalette
+import kotlin.math.abs
 
 fun String.limitTitle(maxChars: Int = 25): String {
     val trimmed = this.trim()
     return if (trimmed.length <= maxChars) trimmed else trimmed.take(maxChars - 3).trimEnd() + "..."
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AlbumsScreen(
     albums: List<AlbumWithMoments>,
@@ -66,6 +84,7 @@ fun AlbumsScreen(
     disableAtmosphere: Boolean = false,
     onSelectAlbum: (String) -> Unit,
     onEditAlbum: (AlbumWithMoments) -> Unit,
+    onReorderAlbums: (List<String>) -> Unit = {},
     onBack: () -> Unit,
     onNewAlbum: () -> Unit
 ) {
@@ -77,6 +96,24 @@ fun AlbumsScreen(
         Brush.verticalGradient(listOf(MomentsPalette.PaperMicaFallback, MomentsPalette.PaperMica))
     }
     val micaBorder = if (isNightGarden) MomentsPalette.NightMicaTopBorder else MomentsPalette.PaperMicaTopBorder
+
+    val haptics = LocalHapticFeedback.current
+    val gridState = rememberLazyGridState()
+    val dragSlopPx = with(LocalDensity.current) { 10.dp.toPx() }
+    val orderedAlbums = remember { mutableStateListOf<AlbumWithMoments>() }
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    var hasDragged by remember { mutableStateOf(false) }
+
+    val currentOnEdit by rememberUpdatedState(onEditAlbum)
+    val currentOnReorder by rememberUpdatedState(onReorderAlbums)
+
+    LaunchedEffect(albums, draggingId) {
+        if (draggingId == null) {
+            orderedAlbums.clear()
+            orderedAlbums.addAll(albums)
+        }
+    }
 
     Surface(
         color = bgColor,
@@ -141,7 +178,7 @@ fun AlbumsScreen(
                     }
                 }
 
-                if (albums.isEmpty()) {
+                if (orderedAlbums.isEmpty() && albums.isEmpty()) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -175,22 +212,102 @@ fun AlbumsScreen(
                     }
                 } else {
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Fixed(2),
                         contentPadding = PaddingValues(14.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(albums, key = { it.album.id }) { item ->
+                        items(orderedAlbums, key = { it.album.id }) { item ->
                             val isSelected = item.album.id == activeAlbumId
-                            HerbariumAlbumCard(
-                                item = item,
-                                isSelected = isSelected,
-                                isNightGarden = isNightGarden,
-                                budColor = budColor,
-                                onClick = { onSelectAlbum(item.album.id) },
-                                onEditClick = { onEditAlbum(item) }
-                            )
+                            val isDragging = draggingId == item.album.id
+
+                            Box(
+                                modifier = Modifier
+                                    .then(if (!isDragging) Modifier.animateItem() else Modifier)
+                                    .zIndex(if (isDragging) 1f else 0f)
+                                    .graphicsLayer {
+                                        if (isDragging) {
+                                            translationX = dragOffset.x
+                                            translationY = dragOffset.y
+                                            scaleX = 1.05f
+                                            scaleY = 1.05f
+                                            alpha = 0.94f
+                                        }
+                                    }
+                                    .pointerInput(item.album.id) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                draggingId = item.album.id
+                                                dragOffset = Offset.Zero
+                                                hasDragged = false
+                                            },
+                                            onDrag = { change, amount ->
+                                                change.consume()
+                                                dragOffset += amount
+                                                if (!hasDragged && (abs(dragOffset.x) > dragSlopPx || abs(dragOffset.y) > dragSlopPx)) {
+                                                    hasDragged = true
+                                                }
+                                                if (!hasDragged) return@detectDragGesturesAfterLongPress
+
+                                                val visible = gridState.layoutInfo.visibleItemsInfo
+                                                val currentInfo = visible.firstOrNull { it.key == item.album.id }
+                                                    ?: return@detectDragGesturesAfterLongPress
+
+                                                val centerX = currentInfo.offset.x + dragOffset.x + currentInfo.size.width / 2f
+                                                val centerY = currentInfo.offset.y + dragOffset.y + currentInfo.size.height / 2f
+
+                                                val targetInfo = visible.firstOrNull { candidate ->
+                                                    candidate.key != item.album.id &&
+                                                        centerX in candidate.offset.x.toFloat()..(candidate.offset.x + candidate.size.width).toFloat() &&
+                                                        centerY in candidate.offset.y.toFloat()..(candidate.offset.y + candidate.size.height).toFloat()
+                                                }
+
+                                                if (targetInfo != null) {
+                                                    val fromIdx = orderedAlbums.indexOfFirst { it.album.id == item.album.id }
+                                                    val toIdx = orderedAlbums.indexOfFirst { it.album.id == targetInfo.key }
+                                                    if (fromIdx != -1 && toIdx != -1 && fromIdx != toIdx) {
+                                                        val moved = orderedAlbums.removeAt(fromIdx)
+                                                        orderedAlbums.add(toIdx, moved)
+                                                        dragOffset += Offset(
+                                                            x = (currentInfo.offset.x - targetInfo.offset.x).toFloat(),
+                                                            y = (currentInfo.offset.y - targetInfo.offset.y).toFloat()
+                                                        )
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                val didDrag = hasDragged
+                                                val snapshot = orderedAlbums.firstOrNull { it.album.id == item.album.id } ?: item
+                                                val newOrder = orderedAlbums.map { it.album.id }
+                                                draggingId = null
+                                                dragOffset = Offset.Zero
+                                                hasDragged = false
+                                                if (didDrag) {
+                                                    currentOnReorder(newOrder)
+                                                } else {
+                                                    currentOnEdit(snapshot)
+                                                }
+                                            },
+                                            onDragCancel = {
+                                                draggingId = null
+                                                dragOffset = Offset.Zero
+                                                hasDragged = false
+                                            }
+                                        )
+                                    }
+                            ) {
+                                HerbariumAlbumCard(
+                                    item = item,
+                                    isSelected = isSelected,
+                                    isNightGarden = isNightGarden,
+                                    budColor = budColor,
+                                    onClick = { onSelectAlbum(item.album.id) }
+                                )
+                            }
                         }
                     }
                 }
@@ -205,8 +322,7 @@ private fun HerbariumAlbumCard(
     isSelected: Boolean,
     isNightGarden: Boolean,
     budColor: Color,
-    onClick: () -> Unit,
-    onEditClick: () -> Unit
+    onClick: () -> Unit
 ) {
     val context = LocalContext.current
     val firstMoment = item.moments.firstOrNull()
@@ -251,7 +367,8 @@ private fun HerbariumAlbumCard(
                     Modifier
                 }
             )
-            .bounceClick(onLongClick = onEditClick, onClick = onClick)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             Box(

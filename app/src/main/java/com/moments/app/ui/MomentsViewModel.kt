@@ -234,13 +234,15 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         val cleanSeason = season.trim().ifEmpty { "2026" }
 
         viewModelScope.launch {
+            val nextSortOrder = (uiState.value.albums.maxOfOrNull { it.album.sortOrder } ?: -1) + 1
             dao.insertAlbum(
                 AlbumEntity(
                     id = albumId,
                     title = cleanTitle,
                     location = cleanLoc,
                     season = cleanSeason,
-                    subtitle = "A custom botanical creeper album woven from personal moments."
+                    subtitle = "A custom botanical creeper album woven from personal moments.",
+                    sortOrder = nextSortOrder
                 )
             )
 
@@ -302,6 +304,12 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             if (prefState.value.activeAlbumId == album.id) {
                 selectAlbum("")
             }
+        }
+    }
+
+    fun reorderAlbums(orderedIds: List<String>) {
+        viewModelScope.launch {
+            dao.reorderAlbums(orderedIds)
         }
     }
 

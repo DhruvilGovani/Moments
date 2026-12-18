@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface MomentDao {
     @Transaction
-    @Query("SELECT * FROM albums ORDER BY createdAt ASC")
+    @Query("SELECT * FROM albums ORDER BY sortOrder ASC, createdAt ASC")
     fun observeAllAlbums(): Flow<List<AlbumWithMoments>>
 
     @Query("SELECT COUNT(*) FROM albums")
@@ -26,6 +26,16 @@ interface MomentDao {
 
     @Delete
     suspend fun deleteAlbum(album: AlbumEntity)
+
+    @Query("UPDATE albums SET sortOrder = :sortOrder WHERE id = :albumId")
+    suspend fun updateAlbumSortOrder(albumId: String, sortOrder: Int)
+
+    @Transaction
+    suspend fun reorderAlbums(orderedIds: List<String>) {
+        orderedIds.forEachIndexed { index, id ->
+            updateAlbumSortOrder(id, index)
+        }
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMoments(moments: List<MomentEntity>)
