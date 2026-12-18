@@ -149,11 +149,11 @@ fun AboutScreen(
                 pkgInfo.versionCode.toLong()
             }
             AppVersionInfo(
-                versionName = pkgInfo.versionName ?: "1.0",
+                versionName = pkgInfo.versionName ?: "1.1",
                 versionCode = code
             )
         } catch (_: Exception) {
-            AppVersionInfo(versionName = "1.0", versionCode = 1L)
+            AppVersionInfo(versionName = "1.1", versionCode = 1L)
         }
     }
 

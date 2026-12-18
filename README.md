@@ -18,7 +18,7 @@ Your photos and videos branch alternately along a scroll-growing stem, paired wi
 - **Living Creeper Vine Timeline** — Alternating photo and video cards grow along a live scroll-driven `Canvas` stem with sprouting leaves and a pulsing scrubber bud.
 - **Smart Uncrop Focus** — Scrubber-focused items smoothly expand to their natural aspect ratio (and reveal your handwritten note) without jarring scroll lag or flicker.
 - **Photo & Video Support** — Multi-select unlimited photos and videos with automatic EXIF / `MediaStore` date & timestamp reading, video frame thumbnails, inline muted/unmuted auto-play previews, and a fullscreen lightbox viewer with zoom, swipe, edit, and delete.
-- **Herbarium (All Albums)** — Two-column pressed-album grid with elongated covers, custom drag-and-pinch cover area cropping, active card color fill (Forest green in light mode, Gold leaf in dark mode), **long-press to edit**, and **long-press + drag to rearrange** (persisted in Room).
+- **Herbarium (All Albums)** — Two-column pressed-album grid with elongated covers, custom drag-and-pinch cover area cropping, active card color fill (Forest green in light mode, Gold leaf in dark mode), **pencil button to edit**, and **long-press + drag to rearrange** (persisted in Room).
 - **Mica Glass Navigation Pill** — Translucent Windows 11–style Mica glass pill powered by Haze with a stacked mini album-cover switcher (or hide it completely for a standalone floating Herbarium button).
 - **Two Hand-Crafted Themes** — **Paper Light** (warm archival paper with soft sunlight dust & petals) and **Night Garden** (deep forest dark mode with floating golden fireflies).
 - **Editable & Hideable Text Boxes** — Tap inline metadata boxes to edit them, or toggle *Show Hidden & Edit Boxes* to hide/unhide individual elements and reclaim layout space.
@@ -55,7 +55,7 @@ Moments is **100% offline** by design:
 This repository ships with [`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml):
 1. Push or upload the project to GitHub.
 2. Open the **Actions** tab and run the **Android APK** workflow (or push to `main`).
-3. Download the signed, updatable `Moments.apk` artifact (`moments-debug.keystore` is cached across runs so updates install cleanly over older builds).
+3. Download the signed, updatable `Moments.apk` artifact (`moments-debug.keystore` is cached across runs so updates install cleanly over older builds). Publishing a GitHub Release also builds and attaches `Moments.apk` automatically.
 
 ### Local Build
 Open the project in Android Studio (AGP / JDK 17, `minSdk 26`, `compileSdk 35`) or run:

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Eco
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,7 +57,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,7 +68,6 @@ import coil.request.videoFrameMillis
 import coil.size.Precision
 import com.moments.app.data.AlbumWithMoments
 import com.moments.app.ui.theme.MomentsPalette
-import kotlin.math.abs
 
 fun String.limitTitle(maxChars: Int = 25): String {
     val trimmed = this.trim()
@@ -99,13 +98,10 @@ fun AlbumsScreen(
 
     val haptics = LocalHapticFeedback.current
     val gridState = rememberLazyGridState()
-    val dragSlopPx = with(LocalDensity.current) { 10.dp.toPx() }
     val orderedAlbums = remember { mutableStateListOf<AlbumWithMoments>() }
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
-    var hasDragged by remember { mutableStateOf(false) }
 
-    val currentOnEdit by rememberUpdatedState(onEditAlbum)
     val currentOnReorder by rememberUpdatedState(onReorderAlbums)
 
     LaunchedEffect(albums, draggingId) {
@@ -242,15 +238,10 @@ fun AlbumsScreen(
                                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 draggingId = item.album.id
                                                 dragOffset = Offset.Zero
-                                                hasDragged = false
                                             },
                                             onDrag = { change, amount ->
                                                 change.consume()
                                                 dragOffset += amount
-                                                if (!hasDragged && (abs(dragOffset.x) > dragSlopPx || abs(dragOffset.y) > dragSlopPx)) {
-                                                    hasDragged = true
-                                                }
-                                                if (!hasDragged) return@detectDragGesturesAfterLongPress
 
                                                 val visible = gridState.layoutInfo.visibleItemsInfo
                                                 val currentInfo = visible.firstOrNull { it.key == item.album.id }
@@ -280,22 +271,14 @@ fun AlbumsScreen(
                                                 }
                                             },
                                             onDragEnd = {
-                                                val didDrag = hasDragged
-                                                val snapshot = orderedAlbums.firstOrNull { it.album.id == item.album.id } ?: item
                                                 val newOrder = orderedAlbums.map { it.album.id }
                                                 draggingId = null
                                                 dragOffset = Offset.Zero
-                                                hasDragged = false
-                                                if (didDrag) {
-                                                    currentOnReorder(newOrder)
-                                                } else {
-                                                    currentOnEdit(snapshot)
-                                                }
+                                                currentOnReorder(newOrder)
                                             },
                                             onDragCancel = {
                                                 draggingId = null
                                                 dragOffset = Offset.Zero
-                                                hasDragged = false
                                             }
                                         )
                                     }
@@ -305,7 +288,8 @@ fun AlbumsScreen(
                                     isSelected = isSelected,
                                     isNightGarden = isNightGarden,
                                     budColor = budColor,
-                                    onClick = { onSelectAlbum(item.album.id) }
+                                    onClick = { onSelectAlbum(item.album.id) },
+                                    onEditClick = { onEditAlbum(item) }
                                 )
                             }
                         }
@@ -322,7 +306,8 @@ private fun HerbariumAlbumCard(
     isSelected: Boolean,
     isNightGarden: Boolean,
     budColor: Color,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onEditClick: () -> Unit
 ) {
     val context = LocalContext.current
     val firstMoment = item.moments.firstOrNull()
@@ -399,6 +384,25 @@ private fun HerbariumAlbumCard(
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.size(30.dp)
+                    )
+                }
+
+                // Edit pencil button (top-right)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.56f))
+                        .clickable(onClick = onEditClick),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Edit album",
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp)
                     )
                 }
 

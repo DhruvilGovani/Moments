@@ -951,7 +951,7 @@ fun SettingsDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Moments v1.0 • Open-source botanical creeper album viewer.",
+                        text = "Moments v1.1 • Open-source botanical creeper album viewer.",
                         style = MaterialTheme.typography.bodySmall.copy(lineHeight = 15.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
