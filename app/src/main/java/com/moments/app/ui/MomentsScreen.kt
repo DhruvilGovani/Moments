@@ -95,6 +95,7 @@ import coil.size.Precision
 import com.moments.app.data.AlbumEntity
 import com.moments.app.data.AlbumWithMoments
 import com.moments.app.data.MomentEntity
+import com.moments.app.ui.components.AboutScreen
 import com.moments.app.ui.components.AddMomentDialog
 import com.moments.app.ui.components.AlbumsScreen
 import com.moments.app.ui.components.CreeperVineSegment
@@ -183,8 +184,14 @@ fun MomentsScreen(
     onSelectAlbum: (String) -> Unit,
     onToggleNightGarden: () -> Unit,
     onToggleShowHiddenBoxes: () -> Unit,
+    onToggleReverseVineOrder: () -> Unit,
     onToggleHideSystemNavBar: () -> Unit,
     onToggleHideAllMomentTitles: () -> Unit,
+    onToggleDisableNavPill: () -> Unit,
+    onToggleDisableAtmosphere: () -> Unit,
+    onTogglePreviewVideosMuted: () -> Unit,
+    onToggleAutoPlayVideos: () -> Unit,
+    onToggleAlwaysExpandMedia: () -> Unit,
     onAddMoments: (String, String, String, String, List<Uri>) -> Unit,
     onCreateAlbum: (String, String, String, List<Uri>) -> Unit,
     onUpdateMoment: (MomentEntity, String, String, String, String) -> Unit,
@@ -199,14 +206,18 @@ fun MomentsScreen(
     val listState = rememberLazyListState()
     val hazeState = remember { HazeState() }
     val scope = rememberCoroutineScope()
-    val momentCount = activeAlbum?.moments?.size ?: 0
+    val displayedMoments = remember(activeAlbum?.moments, uiState.reverseVineOrder) {
+        val raw = activeAlbum?.moments ?: emptyList()
+        if (uiState.reverseVineOrder) raw.reversed() else raw
+    }
+    val momentCount = displayedMoments.size
 
     // Settled uncrop index: only triggers after scroll rests (~80ms) so fast scrolling has zero relayout lag
-    var settledFocusedIndex by remember(activeAlbum?.album?.id, momentCount) {
+    var settledFocusedIndex by remember(activeAlbum?.album?.id, momentCount, uiState.reverseVineOrder) {
         mutableIntStateOf(if (momentCount > 0) 0 else -1)
     }
 
-    LaunchedEffect(listState, momentCount, activeAlbum?.album?.id) {
+    LaunchedEffect(listState, momentCount, activeAlbum?.album?.id, uiState.reverseVineOrder) {
         if (momentCount <= 0) {
             settledFocusedIndex = -1
             return@LaunchedEffect
@@ -240,6 +251,7 @@ fun MomentsScreen(
     )
 
     var showMoreAlbumsScreen by remember { mutableStateOf(false) }
+    var showAboutScreen by remember { mutableStateOf(false) }
     var editingHerbariumAlbumId by remember { mutableStateOf<String?>(null) }
     var lightboxStartIndex by remember { mutableStateOf<Int?>(null) }
     var showAddMenu by remember { mutableStateOf(false) }
@@ -269,12 +281,20 @@ fun MomentsScreen(
         Brush.verticalGradient(listOf(MomentsPalette.PaperMicaTopBorder, MomentsPalette.PaperMicaBottomBorder))
     }
 
-    if (showMoreAlbumsScreen) {
+    if (showAboutScreen) {
+        BackHandler { showAboutScreen = false }
+        AboutScreen(
+            isNightGarden = uiState.isNightGarden,
+            disableAtmosphere = uiState.disableAtmosphere,
+            onBack = { showAboutScreen = false }
+        )
+    } else if (showMoreAlbumsScreen) {
         BackHandler { showMoreAlbumsScreen = false }
         AlbumsScreen(
             albums = uiState.albums,
             activeAlbumId = activeAlbum?.album?.id,
             isNightGarden = uiState.isNightGarden,
+            disableAtmosphere = uiState.disableAtmosphere,
             onSelectAlbum = { id ->
                 onSelectAlbum(id)
                 showMoreAlbumsScreen = false
@@ -300,10 +320,12 @@ fun MomentsScreen(
                         .fillMaxSize()
                         .haze(state = hazeState)
                 ) {
-                    GardenAtmosphereOverlay(
-                        isNightGarden = uiState.isNightGarden,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    if (!uiState.disableAtmosphere) {
+                        GardenAtmosphereOverlay(
+                            isNightGarden = uiState.isNightGarden,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
 
                     if (uiState.isLoading) {
                         // Wait silently for Room initial emit to prevent empty-garden flash
@@ -361,7 +383,7 @@ fun MomentsScreen(
 
                             // Compact Alternating Creeper Vine Nodes
                             itemsIndexed(
-                                items = activeAlbum.moments,
+                                items = displayedMoments,
                                 key = { _, moment -> moment.id },
                                 contentType = { _, _ -> "moment_row" }
                             ) { idx, moment ->
@@ -370,11 +392,14 @@ fun MomentsScreen(
                                     index = idx,
                                     moment = moment,
                                     photoOnRight = photoOnRight,
-                                    isUncropped = idx == settledFocusedIndex,
+                                    isScrubberFocused = idx == settledFocusedIndex,
+                                    alwaysExpandMedia = uiState.alwaysExpandMedia,
+                                    autoPlayVideos = uiState.autoPlayVideos,
+                                    previewVideosMuted = uiState.previewVideosMuted,
                                     isLightboxOpen = lightboxStartIndex != null,
                                     progressProvider = { computeSegmentProgress(listState, idx, momentCount) },
                                     pulseScaleProvider = { sharedPulseScale },
-                                    isLast = idx == activeAlbum.moments.lastIndex,
+                                    isLast = idx == displayedMoments.lastIndex,
                                     showHiddenBoxes = uiState.showHiddenBoxes,
                                     hideAllMomentTitles = uiState.hideAllMomentTitles,
                                     vineColor = vineColor,
@@ -506,26 +531,43 @@ fun MomentsScreen(
                     }
                 }
 
-                // Bottom-most Windows 11 Mica Glass Navigation Pill (Plant Logo + Current Title + Stacked Album Icon)
-                MicaBottomNavPill(
-                    currentAlbumTitle = activeAlbum?.album?.title?.limitTitle(25) ?: "Moments",
-                    albums = uiState.albums,
-                    hazeState = hazeState,
-                    micaStyle = micaStyle,
-                    micaBorderBrush = micaBorderBrush,
-                    onMoreClick = { showMoreAlbumsScreen = true },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                )
+                // Bottom-most Windows 11 Mica Glass Navigation Pill or Standalone Herbarium Circle
+                if (!uiState.disableNavPill) {
+                    MicaBottomNavPill(
+                        currentAlbumTitle = activeAlbum?.album?.title?.limitTitle(25) ?: "Moments",
+                        albums = uiState.albums,
+                        hazeState = hazeState,
+                        micaStyle = micaStyle,
+                        micaBorderBrush = micaBorderBrush,
+                        onMoreClick = { showMoreAlbumsScreen = true },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(end = 14.dp, bottom = 10.dp)
+                            .size(50.dp)
+                            .clip(CircleShape)
+                            .hazeChild(state = hazeState, style = micaStyle)
+                            .border(1.dp, micaBorderBrush, CircleShape)
+                            .bounceClick(pressedScale = 0.90f, onClick = { showMoreAlbumsScreen = true }),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AlbumStackIcon(albums = uiState.albums)
+                    }
+                }
 
                 // Fullscreen Lightbox Overlay inside Activity window (respects system insets cleanly)
                 lightboxStartIndex?.let { startIdx ->
-                    if (activeAlbum != null) {
+                    if (activeAlbum != null && displayedMoments.isNotEmpty()) {
                         LightboxOverlay(
                             albumTitle = activeAlbum.album.title,
-                            moments = activeAlbum.moments,
+                            moments = displayedMoments,
                             initialIndex = startIdx,
                             onDismiss = { lightboxStartIndex = null },
                             onSaveEdit = onUpdateMoment,
@@ -630,12 +672,28 @@ fun MomentsScreen(
         SettingsDialog(
             isNightGarden = uiState.isNightGarden,
             showHiddenBoxes = uiState.showHiddenBoxes,
+            reverseVineOrder = uiState.reverseVineOrder,
             hideSystemNavBar = uiState.hideSystemNavBar,
             hideAllMomentTitles = uiState.hideAllMomentTitles,
+            disableNavPill = uiState.disableNavPill,
+            disableAtmosphere = uiState.disableAtmosphere,
+            previewVideosMuted = uiState.previewVideosMuted,
+            autoPlayVideos = uiState.autoPlayVideos,
+            alwaysExpandMedia = uiState.alwaysExpandMedia,
             onToggleNightGarden = onToggleNightGarden,
             onToggleShowHiddenBoxes = onToggleShowHiddenBoxes,
+            onToggleReverseVineOrder = onToggleReverseVineOrder,
             onToggleHideSystemNavBar = onToggleHideSystemNavBar,
             onToggleHideAllMomentTitles = onToggleHideAllMomentTitles,
+            onToggleDisableNavPill = onToggleDisableNavPill,
+            onToggleDisableAtmosphere = onToggleDisableAtmosphere,
+            onTogglePreviewVideosMuted = onTogglePreviewVideosMuted,
+            onToggleAutoPlayVideos = onToggleAutoPlayVideos,
+            onToggleAlwaysExpandMedia = onToggleAlwaysExpandMedia,
+            onOpenAbout = {
+                showSettingsDialog = false
+                showAboutScreen = true
+            },
             onDismiss = { showSettingsDialog = false }
         )
     }
@@ -746,12 +804,6 @@ private fun MicaBottomNavPill(
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val firstAlbum = albums.getOrNull(0)
-    val secondAlbum = albums.getOrNull(1)
-    val firstCover = firstAlbum?.let { it.album.coverUri ?: it.moments.firstOrNull()?.imageUri }
-    val secondCover = secondAlbum?.let { it.album.coverUri ?: it.moments.firstOrNull()?.imageUri }
-
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -791,73 +843,94 @@ private fun MicaBottomNavPill(
 
         // Stacked Mini Album Covers Button (replaces "More")
         Box(
-            modifier = Modifier
-                .size(width = 42.dp, height = 34.dp)
-                .bounceClick(pressedScale = 0.90f, onClick = onMoreClick),
+            modifier = Modifier.bounceClick(pressedScale = 0.90f, onClick = onMoreClick),
             contentAlignment = Alignment.Center
         ) {
-            // Back card (2nd album cover, or soft botanical backing card)
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f),
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .size(width = 23.dp, height = 26.dp)
-                    .offset(x = (-5).dp, y = (-1).dp)
-                    .graphicsLayer { rotationZ = -9f }
-                    .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
-            ) {
-                if (secondCover != null) {
-                    val secondModel = remember(secondCover) {
-                        ImageRequest.Builder(context)
-                            .data(secondCover)
-                            .size(120)
-                            .precision(Precision.INEXACT)
-                            .build()
-                    }
-                    AsyncImage(
-                        model = secondModel,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            }
+            AlbumStackIcon(albums = albums)
+        }
+    }
+}
 
-            // Front card (1st album cover, or botanical Eco icon)
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shadowElevation = 4.dp,
-                modifier = Modifier
-                    .size(width = 23.dp, height = 26.dp)
-                    .offset(x = 5.dp, y = 1.dp)
-                    .graphicsLayer { rotationZ = 6f }
-                    .border(1.2.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(6.dp))
-            ) {
-                if (firstCover != null) {
-                    val firstModel = remember(firstCover) {
-                        ImageRequest.Builder(context)
-                            .data(firstCover)
-                            .size(120)
-                            .precision(Precision.INEXACT)
-                            .build()
-                    }
-                    AsyncImage(
-                        model = firstModel,
+@Composable
+private fun AlbumStackIcon(
+    albums: List<AlbumWithMoments>,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val firstAlbum = albums.getOrNull(0)
+    val secondAlbum = albums.getOrNull(1)
+    val firstCover = firstAlbum?.let { it.album.coverUri ?: it.moments.firstOrNull()?.imageUri }
+    val firstIsVideo = firstAlbum?.let { it.album.coverUri == null && it.moments.firstOrNull()?.isVideo == true } == true
+    val secondCover = secondAlbum?.let { it.album.coverUri ?: it.moments.firstOrNull()?.imageUri }
+    val secondIsVideo = secondAlbum?.let { it.album.coverUri == null && it.moments.firstOrNull()?.isVideo == true } == true
+
+    Box(
+        modifier = modifier.size(width = 42.dp, height = 34.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        // Back card (2nd album cover, or soft botanical backing card)
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f),
+            shadowElevation = 2.dp,
+            modifier = Modifier
+                .size(width = 23.dp, height = 26.dp)
+                .offset(x = (-5).dp, y = (-1).dp)
+                .graphicsLayer { rotationZ = -9f }
+                .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+        ) {
+            if (secondCover != null) {
+                val secondModel = remember(secondCover, secondIsVideo) {
+                    ImageRequest.Builder(context)
+                        .data(secondCover)
+                        .apply { if (secondIsVideo) videoFrameMillis(800) }
+                        .size(120)
+                        .precision(Precision.INEXACT)
+                        .build()
+                }
+                AsyncImage(
+                    model = secondModel,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        // Front card (1st album cover, or botanical Eco icon)
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shadowElevation = 4.dp,
+            modifier = Modifier
+                .size(width = 23.dp, height = 26.dp)
+                .offset(x = 5.dp, y = 1.dp)
+                .graphicsLayer { rotationZ = 6f }
+                .border(1.2.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(6.dp))
+        ) {
+            if (firstCover != null) {
+                val firstModel = remember(firstCover, firstIsVideo) {
+                    ImageRequest.Builder(context)
+                        .data(firstCover)
+                        .apply { if (firstIsVideo) videoFrameMillis(800) }
+                        .size(120)
+                        .precision(Precision.INEXACT)
+                        .build()
+                }
+                AsyncImage(
+                    model = firstModel,
+                    contentDescription = "All Albums",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Eco,
                         contentDescription = "All Albums",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(13.dp)
                     )
-                } else {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Eco,
-                            contentDescription = "All Albums",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
                 }
             }
         }
@@ -1037,7 +1110,10 @@ private fun CreeperTimelineRow(
     index: Int,
     moment: MomentEntity,
     photoOnRight: Boolean,
-    isUncropped: Boolean,
+    isScrubberFocused: Boolean,
+    alwaysExpandMedia: Boolean,
+    autoPlayVideos: Boolean,
+    previewVideosMuted: Boolean,
     isLightboxOpen: Boolean,
     progressProvider: () -> Float,
     pulseScaleProvider: () -> Float,
@@ -1068,7 +1144,7 @@ private fun CreeperTimelineRow(
                     index = index,
                     moment = moment,
                     alignEnd = true,
-                    isUncropped = isUncropped,
+                    isUncropped = isScrubberFocused,
                     showHiddenBoxes = showHiddenBoxes,
                     hideAllMomentTitles = hideAllMomentTitles,
                     onEditTitle = onEditTitle,
@@ -1078,7 +1154,10 @@ private fun CreeperTimelineRow(
                 PhotoPrintCard(
                     moment = moment,
                     tiltDeg = -1.2f,
-                    isUncropped = isUncropped,
+                    isScrubberFocused = isScrubberFocused,
+                    alwaysExpandMedia = alwaysExpandMedia,
+                    autoPlayVideos = autoPlayVideos,
+                    previewVideosMuted = previewVideosMuted,
                     isLightboxOpen = isLightboxOpen,
                     onClick = onPhotoClick
                 )
@@ -1107,7 +1186,10 @@ private fun CreeperTimelineRow(
                 PhotoPrintCard(
                     moment = moment,
                     tiltDeg = 1.2f,
-                    isUncropped = isUncropped,
+                    isScrubberFocused = isScrubberFocused,
+                    alwaysExpandMedia = alwaysExpandMedia,
+                    autoPlayVideos = autoPlayVideos,
+                    previewVideosMuted = previewVideosMuted,
                     isLightboxOpen = isLightboxOpen,
                     onClick = onPhotoClick
                 )
@@ -1116,7 +1198,7 @@ private fun CreeperTimelineRow(
                     index = index,
                     moment = moment,
                     alignEnd = false,
-                    isUncropped = isUncropped,
+                    isUncropped = isScrubberFocused,
                     showHiddenBoxes = showHiddenBoxes,
                     hideAllMomentTitles = hideAllMomentTitles,
                     onEditTitle = onEditTitle,
@@ -1206,12 +1288,16 @@ private fun MomentLabelBlock(
 private fun PhotoPrintCard(
     moment: MomentEntity,
     tiltDeg: Float,
-    isUncropped: Boolean,
+    isScrubberFocused: Boolean,
+    alwaysExpandMedia: Boolean,
+    autoPlayVideos: Boolean,
+    previewVideosMuted: Boolean,
     isLightboxOpen: Boolean,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val targetRatio = if (isUncropped) moment.aspectRatio.coerceIn(0.48f, 2.1f) else CROPPED_ASPECT_RATIO
+    val visuallyExpanded = isScrubberFocused || alwaysExpandMedia
+    val targetRatio = if (visuallyExpanded) moment.aspectRatio.coerceIn(0.48f, 2.1f) else CROPPED_ASPECT_RATIO
     val animatedRatio by animateFloatAsState(
         targetValue = targetRatio,
         animationSpec = spring(
@@ -1221,7 +1307,7 @@ private fun PhotoPrintCard(
         label = "uncropRatio"
     )
     val animatedTilt by animateFloatAsState(
-        targetValue = if (isUncropped) 0f else tiltDeg,
+        targetValue = if (isScrubberFocused) 0f else tiltDeg,
         animationSpec = spring(
             dampingRatio = 0.72f,
             stiffness = Spring.StiffnessMediumLow
@@ -1240,18 +1326,18 @@ private fun PhotoPrintCard(
             .build()
     }
 
-    val shouldPlayVideo = moment.isVideo && isUncropped && !isLightboxOpen
+    val shouldPlayVideo = moment.isVideo && autoPlayVideos && isScrubberFocused && !isLightboxOpen
 
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = if (isUncropped) 8.dp else 4.dp,
+        shadowElevation = if (isScrubberFocused) 8.dp else 4.dp,
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer { rotationZ = animatedTilt }
             .border(
-                width = if (isUncropped) 1.4.dp else 1.dp,
-                color = if (isUncropped) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
+                width = if (isScrubberFocused) 1.4.dp else 1.dp,
+                color = if (isScrubberFocused) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
                 else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f),
                 shape = RoundedCornerShape(14.dp)
             )
@@ -1268,7 +1354,7 @@ private fun PhotoPrintCard(
                 AsyncImage(
                     model = imageModel,
                     contentDescription = moment.title.limitTitle(25),
-                    contentScale = if (isUncropped) ContentScale.Fit else ContentScale.Crop,
+                    contentScale = if (visuallyExpanded) ContentScale.Fit else ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -1277,6 +1363,7 @@ private fun PhotoPrintCard(
                         uri = moment.imageUri,
                         isPlaying = true,
                         showControls = false,
+                        isMuted = previewVideosMuted,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else if (moment.isVideo) {

@@ -32,6 +32,7 @@ fun MomentVideoPlayer(
     uri: String,
     isPlaying: Boolean,
     showControls: Boolean,
+    isMuted: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -39,13 +40,17 @@ fun MomentVideoPlayer(
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(Uri.parse(uri)))
             repeatMode = Player.REPEAT_MODE_ONE
-            volume = 1f
+            volume = if (isMuted) 0f else 1f
             prepare()
         }
     }
 
     LaunchedEffect(isPlaying) {
         player.playWhenReady = isPlaying
+    }
+
+    LaunchedEffect(isMuted) {
+        player.volume = if (isMuted) 0f else 1f
     }
 
     DisposableEffect(player) {

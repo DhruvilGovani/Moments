@@ -63,6 +63,7 @@ fun AlbumsScreen(
     albums: List<AlbumWithMoments>,
     activeAlbumId: String?,
     isNightGarden: Boolean,
+    disableAtmosphere: Boolean = false,
     onSelectAlbum: (String) -> Unit,
     onEditAlbum: (AlbumWithMoments) -> Unit,
     onBack: () -> Unit,
@@ -83,10 +84,12 @@ fun AlbumsScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            GardenAtmosphereOverlay(
-                isNightGarden = isNightGarden,
-                modifier = Modifier.fillMaxSize()
-            )
+            if (!disableAtmosphere) {
+                GardenAtmosphereOverlay(
+                    isNightGarden = isNightGarden,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()

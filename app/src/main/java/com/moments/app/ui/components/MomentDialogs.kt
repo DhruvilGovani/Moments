@@ -5,6 +5,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,10 +34,14 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -42,10 +52,17 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Title
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -70,12 +87,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -717,169 +737,343 @@ fun NewAlbumDialog(
 fun SettingsDialog(
     isNightGarden: Boolean,
     showHiddenBoxes: Boolean,
+    reverseVineOrder: Boolean,
     hideSystemNavBar: Boolean,
     hideAllMomentTitles: Boolean,
+    disableNavPill: Boolean,
+    disableAtmosphere: Boolean,
+    previewVideosMuted: Boolean,
+    autoPlayVideos: Boolean,
+    alwaysExpandMedia: Boolean,
     onToggleNightGarden: () -> Unit,
     onToggleShowHiddenBoxes: () -> Unit,
+    onToggleReverseVineOrder: () -> Unit,
     onToggleHideSystemNavBar: () -> Unit,
     onToggleHideAllMomentTitles: () -> Unit,
+    onToggleDisableNavPill: () -> Unit,
+    onToggleDisableAtmosphere: () -> Unit,
+    onTogglePreviewVideosMuted: () -> Unit,
+    onToggleAutoPlayVideos: () -> Unit,
+    onToggleAlwaysExpandMedia: () -> Unit,
+    onOpenAbout: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var showMoreOptions by remember { mutableStateOf(false) }
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(436.dp)
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "MOMENTS SETTINGS",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                Text("Garden Preferences", style = MaterialTheme.typography.headlineSmall)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isNightGarden) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary
-                        )
-                        Column {
-                            Text("Night Garden Mode", style = MaterialTheme.typography.titleMedium)
+                AnimatedContent(
+                    targetState = showMoreOptions,
+                    transitionSpec = {
+                        if (targetState) {
+                            (slideInHorizontally { it / 4 } + fadeIn()) togetherWith
+                                (slideOutHorizontally { -it / 4 } + fadeOut())
+                        } else {
+                            (slideInHorizontally { -it / 4 } + fadeIn()) togetherWith
+                                (slideOutHorizontally { it / 4 } + fadeOut())
+                        }
+                    },
+                    label = "settingsPage",
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) { inMoreOptions ->
+                    if (!inMoreOptions) {
+                        Column(
+                            modifier = Modifier.fillMaxSize()
+                        ) {
                             Text(
-                                text = if (isNightGarden) "Moody forest dark theme" else "Warm archival paper",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Garden Preferences",
+                                style = MaterialTheme.typography.headlineSmall
                             )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SettingsToggleRow(
+                                    icon = if (isNightGarden) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                                    iconTint = MaterialTheme.colorScheme.tertiary,
+                                    title = "Night Garden Mode",
+                                    subtitle = if (isNightGarden) "Moody forest dark theme" else "Warm archival paper",
+                                    checked = isNightGarden,
+                                    onCheckedChange = onToggleNightGarden
+                                )
+                                SettingsToggleRow(
+                                    icon = if (showHiddenBoxes) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                    iconTint = MaterialTheme.colorScheme.secondary,
+                                    title = "Show Hidden & Edit Boxes",
+                                    subtitle = "Reveal hidden texts & hide icons",
+                                    checked = showHiddenBoxes,
+                                    onCheckedChange = onToggleShowHiddenBoxes
+                                )
+                                SettingsToggleRow(
+                                    icon = Icons.Rounded.SwapVert,
+                                    iconTint = MaterialTheme.colorScheme.secondary,
+                                    title = "Reverse Vine Order",
+                                    subtitle = if (reverseVineOrder) "Newest first (LEAF 01 at top)" else "Oldest first along the vine",
+                                    checked = reverseVineOrder,
+                                    onCheckedChange = onToggleReverseVineOrder
+                                )
+                                SettingsNavRow(
+                                    icon = Icons.Rounded.Tune,
+                                    iconTint = MaterialTheme.colorScheme.secondary,
+                                    title = "More Options",
+                                    subtitle = "Display, nav & playback toggles",
+                                    onClick = { showMoreOptions = true }
+                                )
+                                SettingsNavRow(
+                                    icon = Icons.Rounded.Info,
+                                    iconTint = MaterialTheme.colorScheme.secondary,
+                                    title = "App & Developer",
+                                    subtitle = "Version, license & credits",
+                                    onClick = onOpenAbout
+                                )
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                        .clickable { showMoreOptions = false },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowBack,
+                                        contentDescription = "Back",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Text(
+                                    text = "More Options",
+                                    style = MaterialTheme.typography.headlineSmall
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                SettingsToggleRow(
+                                    icon = Icons.Rounded.Fullscreen,
+                                    iconTint = MaterialTheme.colorScheme.secondary,
+                                    title = "Hide Android Nav Bar",
+                                    subtitle = "Immersive edge-to-edge browsing",
+                                    checked = hideSystemNavBar,
+                                    onCheckedChange = onToggleHideSystemNavBar
+                                )
+                                SettingsToggleRow(
+                                    icon = Icons.Rounded.Title,
+                                    iconTint = MaterialTheme.colorScheme.secondary,
+                                    title = "Hide Moment Titles",
+                                    subtitle = "Show only dates (dd/mm) on timeline",
+                                    checked = hideAllMomentTitles,
+                                    onCheckedChange = onToggleHideAllMomentTitles
+                                )
+                                SettingsToggleRow(
+                                    icon = Icons.Rounded.ViewAgenda,
+                                    iconTint = MaterialTheme.colorScheme.secondary,
+                                    title = "Disable Nav Pill",
+                                    subtitle = "Keep floating Herbarium button only",
+                                    checked = disableNavPill,
+                                    onCheckedChange = onToggleDisableNavPill
+                                )
+                                SettingsToggleRow(
+                                    icon = Icons.Rounded.AutoAwesome,
+                                    iconTint = MaterialTheme.colorScheme.secondary,
+                                    title = "Disable Fireflies & Feathers",
+                                    subtitle = "Turn off floating particle overlay",
+                                    checked = disableAtmosphere,
+                                    onCheckedChange = onToggleDisableAtmosphere
+                                )
+                                SettingsToggleRow(
+                                    icon = Icons.Rounded.VolumeOff,
+                                    iconTint = MaterialTheme.colorScheme.secondary,
+                                    title = "Preview Videos Muted",
+                                    subtitle = "Mute vine clips; sound in fullscreen",
+                                    checked = previewVideosMuted,
+                                    onCheckedChange = onTogglePreviewVideosMuted
+                                )
+                                SettingsToggleRow(
+                                    icon = Icons.Rounded.PlayCircle,
+                                    iconTint = MaterialTheme.colorScheme.secondary,
+                                    title = "Auto-Play Videos",
+                                    subtitle = "Play focused clips on the vine",
+                                    checked = autoPlayVideos,
+                                    onCheckedChange = onToggleAutoPlayVideos
+                                )
+                                SettingsToggleRow(
+                                    icon = Icons.Rounded.OpenInFull,
+                                    iconTint = MaterialTheme.colorScheme.secondary,
+                                    title = "Always Expand Media",
+                                    subtitle = "Show all items at natural ratio",
+                                    checked = alwaysExpandMedia,
+                                    onCheckedChange = onToggleAlwaysExpandMedia
+                                )
+                            }
                         }
                     }
-                    Switch(
-                        checked = isNightGarden,
-                        onCheckedChange = { onToggleNightGarden() }
-                    )
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (showHiddenBoxes) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary
-                        )
-                        Column {
-                            Text("Show Hidden & Edit Boxes", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = "Reveal hidden texts & show top-right hide icons",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Switch(
-                        checked = showHiddenBoxes,
-                        onCheckedChange = { onToggleShowHiddenBoxes() }
+                    Text(
+                        text = "Moments v1.0 • Open-source botanical creeper album viewer.",
+                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 15.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Fullscreen,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary
-                        )
-                        Column {
-                            Text("Hide Android Nav Bar", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = "Immersive edge-to-edge browsing",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Switch(
-                        checked = hideSystemNavBar,
-                        onCheckedChange = { onToggleHideSystemNavBar() }
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Title,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary
-                        )
-                        Column {
-                            Text("Hide Moment Titles", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = "Show only dates (dd/mm) on timeline",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Switch(
-                        checked = hideAllMomentTitles,
-                        onCheckedChange = { onToggleHideAllMomentTitles() }
-                    )
-                }
-
-                Text(
-                    text = "Moments v1.0 • Open-source botanical creeper album viewer.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
                     Button(onClick = onDismiss, shape = CircleShape) {
                         Text("Done")
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onCheckedChange)
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 18.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 14.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = { onCheckedChange() }
+        )
+    }
+}
+
+@Composable
+private fun SettingsNavRow(
+    icon: ImageVector,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp, lineHeight = 18.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 14.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 
