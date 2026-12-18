@@ -284,6 +284,7 @@ fun MomentsScreen(
     if (showAboutScreen) {
         BackHandler { showAboutScreen = false }
         AboutScreen(
+            albums = uiState.albums,
             isNightGarden = uiState.isNightGarden,
             disableAtmosphere = uiState.disableAtmosphere,
             onBack = { showAboutScreen = false }
