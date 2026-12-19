@@ -1,7 +1,13 @@
-# Moments
+<p align="center">
+  <img src="assets/icon.jpg" width="96" alt="Moments App Icon" />
+</p>
 
-An open-source, offline-first Android album viewer inspired by a living **botanical creeper vine**.  
-Your photos and videos branch alternately along a scroll-growing stem, paired with warm archival typography, subtle ambient particles, and calm, private local storage.
+<h1 align="center">Moments</h1>
+
+<p align="center">
+  An open-source, offline-first Android album viewer inspired by a living <strong>botanical creeper vine</strong>.<br />
+  Your photos and videos branch alternately along a scroll-growing stem, paired with warm archival typography, subtle ambient particles, and calm, private local storage.
+</p>
 
 ---
 
