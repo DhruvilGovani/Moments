@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/icon.jpg" width="96" alt="Moments App Icon" />
+  <img src="assets/icon.svg" width="96" alt="Moments App Icon" />
 </p>
 
 <h1 align="center">Moments</h1>
