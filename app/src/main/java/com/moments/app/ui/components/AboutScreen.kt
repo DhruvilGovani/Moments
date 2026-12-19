@@ -18,6 +18,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -74,6 +75,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -331,12 +333,17 @@ fun AboutScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                // Interactive Spa emblem (5× tap Easter egg)
+                                // Interactive Moments launcher emblem (5× tap Easter egg)
                                 Box(
                                     modifier = Modifier
                                         .size(56.dp)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(MaterialTheme.colorScheme.primary)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(MomentsPalette.Forest)
+                                        .border(
+                                            width = if (isNightGarden) 1.dp else 0.dp,
+                                            color = if (isNightGarden) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+                                            shape = RoundedCornerShape(16.dp)
+                                        )
                                         .bounceClick(pressedScale = 0.88f) {
                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             val next = logoTapCount + 1
@@ -359,15 +366,15 @@ fun AboutScreen(
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
+                                    Image(
                                         painter = painterResource(id = R.drawable.ic_launcher_foreground),
-                                        contentDescription = "Moments emblem",
-                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        contentDescription = "Moments app icon",
+                                        contentScale = ContentScale.Crop,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .graphicsLayer {
-                                                scaleX = 1.45f
-                                                scaleY = 1.45f
+                                                scaleX = 1.5f
+                                                scaleY = 1.5f
                                             }
                                     )
                                 }
