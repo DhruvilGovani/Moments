@@ -37,6 +37,12 @@ interface MomentDao {
         }
     }
 
+    @Query("DELETE FROM albums WHERE isPrivate = 1")
+    suspend fun deleteAllPrivateAlbums()
+
+    @Query("SELECT * FROM moments WHERE albumId = :albumId")
+    suspend fun getMomentsForAlbum(albumId: String): List<MomentEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMoments(moments: List<MomentEntity>)
 

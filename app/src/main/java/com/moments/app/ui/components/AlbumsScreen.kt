@@ -30,6 +30,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,12 +64,14 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.videoFrameMillis
 import coil.size.Precision
 import com.moments.app.data.AlbumWithMoments
+import com.moments.app.data.rememberResolvedMedia
 import com.moments.app.ui.theme.MomentsPalette
 
 fun String.limitTitle(maxChars: Int = 25): String {
@@ -81,9 +86,14 @@ fun AlbumsScreen(
     activeAlbumId: String?,
     isNightGarden: Boolean,
     disableAtmosphere: Boolean = false,
+    isPrivateMode: Boolean = false,
+    enablePrivateAlbums: Boolean = false,
     onSelectAlbum: (String) -> Unit,
     onEditAlbum: (AlbumWithMoments) -> Unit,
     onReorderAlbums: (List<String>) -> Unit = {},
+    onOpenPrivateVault: () -> Unit = {},
+    onExitPrivateVault: () -> Unit = {},
+    onChangePin: () -> Unit = {},
     onBack: () -> Unit,
     onNewAlbum: () -> Unit
 ) {
@@ -151,25 +161,68 @@ fun AlbumsScreen(
 
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "YOUR HERBARIUM",
+                            text = if (isPrivateMode) "PRIVATE HERBARIUM" else "YOUR HERBARIUM",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.secondary
+                            color = if (isPrivateMode) budColor else MaterialTheme.colorScheme.secondary
                         )
-                        Text(
-                            text = "All Albums",
-                            style = MaterialTheme.typography.headlineSmall
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "All Albums",
+                                style = MaterialTheme.typography.headlineSmall
+                            )
+                            if (isPrivateMode) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = budColor.copy(alpha = 0.18f),
+                                    shadowElevation = 0.dp
+                                ) {
+                                    Text(
+                                        text = "PRIVATE",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            letterSpacing = 0.8.sp
+                                        ),
+                                        color = budColor,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(micaBrush)
-                            .border(1.dp, micaBorder, CircleShape)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = onNewAlbum, modifier = Modifier.fillMaxSize()) {
-                            Icon(Icons.Rounded.Add, contentDescription = "New Album", tint = budColor)
+                        if (isPrivateMode) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(micaBrush)
+                                    .border(1.dp, micaBorder, CircleShape)
+                            ) {
+                                IconButton(onClick = onChangePin, modifier = Modifier.fillMaxSize()) {
+                                    Icon(
+                                        Icons.Rounded.Password,
+                                        contentDescription = "Change PIN",
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(micaBrush)
+                                .border(1.dp, micaBorder, CircleShape)
+                        ) {
+                            IconButton(onClick = onNewAlbum, modifier = Modifier.fillMaxSize()) {
+                                Icon(Icons.Rounded.Add, contentDescription = "New Album", tint = budColor)
+                            }
                         }
                     }
                 }
@@ -190,27 +243,36 @@ fun AlbumsScreen(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "No pressed albums yet",
+                            text = if (isPrivateMode) "No private albums yet" else "No pressed albums yet",
                             style = MaterialTheme.typography.headlineSmall,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Plant your first album to start growing your creeper collection.",
+                            text = if (isPrivateMode) {
+                                "Imported photos & videos are encrypted inside Moments so you can safely hide or delete the originals."
+                            } else {
+                                "Plant your first album to start growing your creeper collection."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(18.dp))
                         Button(onClick = onNewAlbum, shape = CircleShape) {
-                            Text("Plant First Album")
+                            Text(if (isPrivateMode) "Create Private Album" else "Plant First Album")
                         }
                     }
                 } else {
                     LazyVerticalGrid(
                         state = gridState,
                         columns = GridCells.Fixed(2),
-                        contentPadding = PaddingValues(14.dp),
+                        contentPadding = PaddingValues(
+                            start = 14.dp,
+                            end = 14.dp,
+                            top = 14.dp,
+                            bottom = if (enablePrivateAlbums || isPrivateMode) 86.dp else 14.dp
+                        ),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.fillMaxSize()
@@ -296,6 +358,31 @@ fun AlbumsScreen(
                     }
                 }
             }
+
+            // Floating Lock / Exit Private Vault Button (bottom-right, shadow-free Mica circle)
+            if (isPrivateMode || enablePrivateAlbums) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 16.dp, bottom = 16.dp)
+                        .size(50.dp)
+                        .clip(CircleShape)
+                        .background(micaBrush)
+                        .border(1.dp, micaBorder, CircleShape)
+                        .bounceClick(pressedScale = 0.90f) {
+                            if (isPrivateMode) onExitPrivateVault() else onOpenPrivateVault()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isPrivateMode) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                        contentDescription = if (isPrivateMode) "Lock & exit private herbarium" else "Open private herbarium",
+                        tint = budColor,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -312,15 +399,18 @@ private fun HerbariumAlbumCard(
     val context = LocalContext.current
     val firstMoment = item.moments.firstOrNull()
     val coverUri = item.album.coverUri ?: firstMoment?.imageUri
+    val resolvedCoverUri = rememberResolvedMedia(coverUri)
     val isCoverVideo = item.album.coverUri == null && (firstMoment?.isVideo == true)
     val tilt = if (item.album.id.hashCode() % 2 == 0) -0.9f else 0.9f
-    val imageModel = remember(coverUri, isCoverVideo) {
-        ImageRequest.Builder(context)
-            .data(coverUri)
-            .apply { if (isCoverVideo) videoFrameMillis(800) }
-            .size(640)
-            .precision(Precision.INEXACT)
-            .build()
+    val imageModel = remember(resolvedCoverUri, isCoverVideo) {
+        resolvedCoverUri?.let {
+            ImageRequest.Builder(context)
+                .data(it)
+                .apply { if (isCoverVideo) videoFrameMillis(800) }
+                .size(640)
+                .precision(Precision.INEXACT)
+                .build()
+        }
     }
 
     val cardBgColor = when {

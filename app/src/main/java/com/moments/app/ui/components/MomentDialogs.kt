@@ -54,6 +54,8 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.SwapVert
@@ -104,6 +106,7 @@ import coil.size.Precision
 import com.moments.app.data.AlbumEntity
 import com.moments.app.data.AlbumWithMoments
 import com.moments.app.data.MomentEntity
+import com.moments.app.data.rememberResolvedMedia
 import com.moments.app.ui.theme.MomentsPalette
 import kotlinx.coroutines.launch
 
@@ -266,6 +269,7 @@ fun LightboxOverlay(
                 ) { page ->
                     val pageMoment = moments[page]
                     val isCurrent = page == safePage
+                    val resolvedUri = rememberResolvedMedia(pageMoment.imageUri)
 
                     if (pageMoment.isVideo) {
                         Box(
@@ -274,17 +278,19 @@ fun LightboxOverlay(
                                 .clip(RoundedCornerShape(14.dp)),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (isCurrent) {
+                            if (resolvedUri == null) {
+                                Box(modifier = Modifier.fillMaxSize())
+                            } else if (isCurrent) {
                                 MomentVideoPlayer(
-                                    uri = pageMoment.imageUri,
+                                    uri = resolvedUri,
                                     isPlaying = true,
                                     showControls = true,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
-                                val thumbReq = remember(pageMoment.imageUri) {
+                                val thumbReq = remember(resolvedUri) {
                                     ImageRequest.Builder(context)
-                                        .data(pageMoment.imageUri)
+                                        .data(resolvedUri)
                                         .videoFrameMillis(1000)
                                         .size(960)
                                         .precision(Precision.INEXACT)
@@ -337,7 +343,7 @@ fun LightboxOverlay(
                             contentAlignment = Alignment.Center
                         ) {
                             AsyncImage(
-                                model = pageMoment.imageUri,
+                                model = resolvedUri,
                                 contentDescription = pageMoment.title,
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
@@ -517,6 +523,8 @@ private fun EditMomentDetailsDialog(
 
 @Composable
 fun AddMomentDialog(
+    isPrivate: Boolean = false,
+    onBeforeLaunchPicker: () -> Unit = {},
     onDismiss: () -> Unit,
     onConfirm: (title: String, dateOverride: String, timeOverride: String, story: String, photoUris: List<Uri>) -> Unit
 ) {
@@ -544,8 +552,12 @@ fun AddMomentDialog(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Sprout New Branch", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-                Text("Add Moments", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    text = if (isPrivate) "ENCRYPTED PRIVATE VAULT" else "Sprout New Branch",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isPrivate) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary
+                )
+                Text(if (isPrivate) "Add Private Moments" else "Add Moments", style = MaterialTheme.typography.headlineSmall)
 
                 Box(
                     modifier = Modifier
@@ -554,6 +566,7 @@ fun AddMomentDialog(
                         .clip(RoundedCornerShape(16.dp))
                         .border(1.5.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                         .clickable {
+                            onBeforeLaunchPicker()
                             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                         },
                     contentAlignment = Alignment.Center
@@ -634,6 +647,8 @@ fun AddMomentDialog(
 
 @Composable
 fun NewAlbumDialog(
+    isPrivate: Boolean = false,
+    onBeforeLaunchPicker: () -> Unit = {},
     onDismiss: () -> Unit,
     onConfirm: (title: String, location: String, season: String, photoUris: List<Uri>) -> Unit
 ) {
@@ -660,8 +675,12 @@ fun NewAlbumDialog(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Plant New Vine", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-                Text("New Album", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    text = if (isPrivate) "ENCRYPTED PRIVATE VAULT" else "Plant New Vine",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isPrivate) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary
+                )
+                Text(if (isPrivate) "New Private Album" else "New Album", style = MaterialTheme.typography.headlineSmall)
 
                 OutlinedTextField(
                     value = title,
@@ -695,6 +714,7 @@ fun NewAlbumDialog(
                         .clip(RoundedCornerShape(16.dp))
                         .border(1.5.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                         .clickable {
+                            onBeforeLaunchPicker()
                             multiPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                         },
                     contentAlignment = Alignment.Center
@@ -745,6 +765,7 @@ fun SettingsDialog(
     previewVideosMuted: Boolean,
     autoPlayVideos: Boolean,
     alwaysExpandMedia: Boolean,
+    enablePrivateAlbums: Boolean,
     onToggleNightGarden: () -> Unit,
     onToggleShowHiddenBoxes: () -> Unit,
     onToggleReverseVineOrder: () -> Unit,
@@ -755,6 +776,7 @@ fun SettingsDialog(
     onTogglePreviewVideosMuted: () -> Unit,
     onToggleAutoPlayVideos: () -> Unit,
     onToggleAlwaysExpandMedia: () -> Unit,
+    onToggleEnablePrivateAlbums: () -> Unit,
     onOpenAbout: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -937,6 +959,14 @@ fun SettingsDialog(
                                     subtitle = "Show all items at natural ratio",
                                     checked = alwaysExpandMedia,
                                     onCheckedChange = onToggleAlwaysExpandMedia
+                                )
+                                SettingsToggleRow(
+                                    icon = Icons.Rounded.Lock,
+                                    iconTint = MaterialTheme.colorScheme.tertiary,
+                                    title = "Enable Private Albums",
+                                    subtitle = "Show lock button in Herbarium",
+                                    checked = enablePrivateAlbums,
+                                    onCheckedChange = onToggleEnablePrivateAlbums
                                 )
                             }
                         }
@@ -1160,6 +1190,9 @@ fun EditBoxDialog(
 @Composable
 fun EditAlbumDialog(
     albumWithMoments: AlbumWithMoments,
+    enablePrivateAlbums: Boolean = false,
+    onBeforeLaunchPicker: () -> Unit = {},
+    onTogglePrivacy: (AlbumEntity) -> Unit = {},
     onSave: (AlbumEntity) -> Unit,
     onPickDeviceCover: (AlbumEntity, Uri) -> Unit,
     onUpdateCoverCrop: (AlbumEntity, Float, Float, Float) -> Unit,
@@ -1202,9 +1235,9 @@ fun EditAlbumDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "EDIT HERBARIUM ALBUM",
+                    text = if (album.isPrivate) "EDIT PRIVATE ALBUM" else "EDIT HERBARIUM ALBUM",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary
+                    color = if (album.isPrivate) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary
                 )
 
                 OutlinedTextField(
@@ -1270,6 +1303,7 @@ fun EditAlbumDialog(
                                 .clip(RoundedCornerShape(10.dp))
                                 .border(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
                                 .clickable {
+                                    onBeforeLaunchPicker()
                                     coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                 },
                             contentAlignment = Alignment.Center
@@ -1283,8 +1317,20 @@ fun EditAlbumDialog(
                     }
                     items(albumWithMoments.moments, key = { it.id }) { moment ->
                         val isCover = effectiveCover == moment.imageUri
+                        val resolvedThumb = rememberResolvedMedia(moment.imageUri)
+                        val thumbContext = LocalContext.current
+                        val thumbModel = remember(resolvedThumb, moment.isVideo) {
+                            resolvedThumb?.let {
+                                ImageRequest.Builder(thumbContext)
+                                    .data(it)
+                                    .apply { if (moment.isVideo) videoFrameMillis(800) }
+                                    .size(200)
+                                    .precision(Precision.INEXACT)
+                                    .build()
+                            }
+                        }
                         AsyncImage(
-                            model = moment.imageUri,
+                            model = thumbModel,
                             contentDescription = moment.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -1297,6 +1343,25 @@ fun EditAlbumDialog(
                                 )
                                 .clickable { selectedCover = moment.imageUri }
                         )
+                    }
+                }
+
+                if (enablePrivateAlbums || album.isPrivate) {
+                    OutlinedButton(
+                        onClick = {
+                            onTogglePrivacy(album)
+                            onDismiss()
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = if (album.isPrivate) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (album.isPrivate) "Move to Public Herbarium" else "Move to Private Vault")
                     }
                 }
 
@@ -1426,8 +1491,9 @@ fun CoverCropDialog(
                             }
                         }
                 ) {
+                    val resolvedCropUri = rememberResolvedMedia(imageUri)
                     AsyncImage(
-                        model = imageUri,
+                        model = resolvedCropUri,
                         contentDescription = "Cover crop preview",
                         contentScale = ContentScale.Crop,
                         alignment = BiasAlignment(biasX, biasY),

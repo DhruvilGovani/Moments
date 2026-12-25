@@ -101,11 +101,15 @@ import com.moments.app.ui.components.AlbumsScreen
 import com.moments.app.ui.components.CreeperVineSegment
 import com.moments.app.ui.components.EditAlbumDialog
 import com.moments.app.ui.components.EditBoxDialog
+import com.moments.app.ui.components.ForgotPinDialog
 import com.moments.app.ui.components.GardenAtmosphereOverlay
 import com.moments.app.ui.components.LightboxOverlay
 import com.moments.app.ui.components.MomentVideoPlayer
 import com.moments.app.ui.components.NewAlbumDialog
+import com.moments.app.ui.components.PinDialogMode
+import com.moments.app.ui.components.PinPadDialog
 import com.moments.app.ui.components.SettingsDialog
+import com.moments.app.data.rememberResolvedMedia
 import com.moments.app.ui.components.bounceClick
 import com.moments.app.ui.components.formatDuration
 import com.moments.app.ui.components.limitTitle
@@ -192,6 +196,14 @@ fun MomentsScreen(
     onTogglePreviewVideosMuted: () -> Unit,
     onToggleAutoPlayVideos: () -> Unit,
     onToggleAlwaysExpandMedia: () -> Unit,
+    onToggleEnablePrivateAlbums: () -> Unit,
+    onSetupPrivatePin: (String, (Boolean) -> Unit) -> Unit,
+    onUnlockPrivateVault: (String, (Boolean) -> Unit) -> Unit,
+    onChangePrivatePin: (String, String, (Boolean) -> Unit) -> Unit,
+    onLockPrivateVault: () -> Unit,
+    onResetPrivateVault: (() -> Unit) -> Unit,
+    onToggleAlbumPrivacy: (AlbumEntity, () -> Unit) -> Unit,
+    onSuppressAutoLockForPicker: () -> Unit,
     onAddMoments: (String, String, String, String, List<Uri>) -> Unit,
     onCreateAlbum: (String, String, String, List<Uri>) -> Unit,
     onUpdateMoment: (MomentEntity, String, String, String, String) -> Unit,
@@ -260,6 +272,9 @@ fun MomentsScreen(
     var showNewAlbumDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var activeBoxEdit by remember { mutableStateOf<ActiveBoxEdit?>(null) }
+    var activePinDialogMode by remember { mutableStateOf<PinDialogMode?>(null) }
+    var showForgotPinDialog by remember { mutableStateOf(false) }
+    var pendingPrivacyAlbum by remember { mutableStateOf<AlbumEntity?>(null) }
 
     val vineColor = if (uiState.isNightGarden) MomentsPalette.Sage else MomentsPalette.Forest
     val leafColor = if (uiState.isNightGarden) MomentsPalette.DeepMoss else MomentsPalette.Moss
@@ -293,10 +308,12 @@ fun MomentsScreen(
     } else if (showMoreAlbumsScreen) {
         BackHandler { showMoreAlbumsScreen = false }
         AlbumsScreen(
-            albums = uiState.albums,
+            albums = uiState.displayedHerbariumAlbums,
             activeAlbumId = activeAlbum?.album?.id,
             isNightGarden = uiState.isNightGarden,
             disableAtmosphere = uiState.disableAtmosphere,
+            isPrivateMode = uiState.isPrivateMode,
+            enablePrivateAlbums = uiState.enablePrivateAlbums,
             onSelectAlbum = { id ->
                 onSelectAlbum(id)
                 showMoreAlbumsScreen = false
@@ -304,6 +321,11 @@ fun MomentsScreen(
             },
             onEditAlbum = { albumItem -> editingHerbariumAlbumId = albumItem.album.id },
             onReorderAlbums = onReorderAlbums,
+            onOpenPrivateVault = {
+                activePinDialogMode = if (uiState.isPinConfigured) PinDialogMode.UNLOCK else PinDialogMode.SETUP
+            },
+            onExitPrivateVault = { onLockPrivateVault() },
+            onChangePin = { activePinDialogMode = PinDialogMode.CHANGE },
             onBack = { showMoreAlbumsScreen = false },
             onNewAlbum = { showNewAlbumDialog = true }
         )
@@ -538,7 +560,7 @@ fun MomentsScreen(
                 if (!uiState.disableNavPill) {
                     MicaBottomNavPill(
                         currentAlbumTitle = activeAlbum?.album?.title?.limitTitle(25) ?: "Moments",
-                        albums = uiState.albums,
+                        albums = uiState.displayedHerbariumAlbums,
                         hazeState = hazeState,
                         micaStyle = micaStyle,
                         micaBorderBrush = micaBorderBrush,
@@ -561,7 +583,7 @@ fun MomentsScreen(
                             .bounceClick(pressedScale = 0.90f, onClick = { showMoreAlbumsScreen = true }),
                         contentAlignment = Alignment.Center
                     ) {
-                        AlbumStackIcon(albums = uiState.albums)
+                        AlbumStackIcon(albums = uiState.displayedHerbariumAlbums)
                     }
                 }
 
@@ -650,6 +672,8 @@ fun MomentsScreen(
     // Add Moment Dialog
     if (showAddMomentDialog) {
         AddMomentDialog(
+            isPrivate = uiState.isPrivateMode,
+            onBeforeLaunchPicker = onSuppressAutoLockForPicker,
             onDismiss = { showAddMomentDialog = false },
             onConfirm = { title, dateOverride, timeOverride, story, uris ->
                 onAddMoments(title, dateOverride, timeOverride, story, uris)
@@ -661,6 +685,8 @@ fun MomentsScreen(
     // New Album Dialog
     if (showNewAlbumDialog) {
         NewAlbumDialog(
+            isPrivate = uiState.isPrivateMode,
+            onBeforeLaunchPicker = onSuppressAutoLockForPicker,
             onDismiss = { showNewAlbumDialog = false },
             onConfirm = { title, loc, season, uris ->
                 onCreateAlbum(title, loc, season, uris)
@@ -683,6 +709,7 @@ fun MomentsScreen(
             previewVideosMuted = uiState.previewVideosMuted,
             autoPlayVideos = uiState.autoPlayVideos,
             alwaysExpandMedia = uiState.alwaysExpandMedia,
+            enablePrivateAlbums = uiState.enablePrivateAlbums,
             onToggleNightGarden = onToggleNightGarden,
             onToggleShowHiddenBoxes = onToggleShowHiddenBoxes,
             onToggleReverseVineOrder = onToggleReverseVineOrder,
@@ -693,6 +720,7 @@ fun MomentsScreen(
             onTogglePreviewVideosMuted = onTogglePreviewVideosMuted,
             onToggleAutoPlayVideos = onToggleAutoPlayVideos,
             onToggleAlwaysExpandMedia = onToggleAlwaysExpandMedia,
+            onToggleEnablePrivateAlbums = onToggleEnablePrivateAlbums,
             onOpenAbout = {
                 showSettingsDialog = false
                 showAboutScreen = true
@@ -703,16 +731,79 @@ fun MomentsScreen(
 
     // Edit Herbarium Album Dialog
     val editingHerbariumAlbum = editingHerbariumAlbumId?.let { id ->
-        uiState.albums.firstOrNull { it.album.id == id }
+        uiState.displayedHerbariumAlbums.firstOrNull { it.album.id == id }
     }
     editingHerbariumAlbum?.let { albumItem ->
         EditAlbumDialog(
             albumWithMoments = albumItem,
+            enablePrivateAlbums = uiState.enablePrivateAlbums,
+            onBeforeLaunchPicker = onSuppressAutoLockForPicker,
+            onTogglePrivacy = { targetAlbum ->
+                onToggleAlbumPrivacy(targetAlbum) {
+                    pendingPrivacyAlbum = targetAlbum
+                    activePinDialogMode = if (uiState.isPinConfigured) PinDialogMode.UNLOCK else PinDialogMode.SETUP
+                }
+            },
             onSave = { updated -> onUpdateAlbum(updated) },
             onPickDeviceCover = onSetAlbumCoverFromDevice,
             onUpdateCoverCrop = onUpdateAlbumCoverCrop,
             onDelete = { toDelete -> onDeleteAlbum(toDelete) },
             onDismiss = { editingHerbariumAlbumId = null }
+        )
+    }
+
+    // Private Vault PIN Dialog
+    activePinDialogMode?.let { mode ->
+        PinPadDialog(
+            mode = mode,
+            isNightGarden = uiState.isNightGarden,
+            isBusy = uiState.isVaultBusy,
+            onUnlock = { pin, cb ->
+                onUnlockPrivateVault(pin) { ok ->
+                    if (ok) {
+                        val pending = pendingPrivacyAlbum
+                        pendingPrivacyAlbum = null
+                        if (pending != null) {
+                            onToggleAlbumPrivacy(pending) {}
+                        }
+                    }
+                    cb(ok)
+                }
+            },
+            onSetup = { pin, cb ->
+                onSetupPrivatePin(pin) { ok ->
+                    if (ok) {
+                        val pending = pendingPrivacyAlbum
+                        pendingPrivacyAlbum = null
+                        if (pending != null) {
+                            onToggleAlbumPrivacy(pending) {}
+                        }
+                    }
+                    cb(ok)
+                }
+            },
+            onChange = onChangePrivatePin,
+            onForgotPin = {
+                activePinDialogMode = null
+                pendingPrivacyAlbum = null
+                showForgotPinDialog = true
+            },
+            onDismiss = {
+                activePinDialogMode = null
+                pendingPrivacyAlbum = null
+            }
+        )
+    }
+
+    if (showForgotPinDialog) {
+        ForgotPinDialog(
+            isBusy = uiState.isVaultBusy,
+            onConfirmReset = {
+                onResetPrivateVault {
+                    showForgotPinDialog = false
+                }
+            },
+            onDismiss = { showForgotPinDialog = false }
         )
     }
 }
@@ -863,8 +954,10 @@ private fun AlbumStackIcon(
     val firstAlbum = albums.getOrNull(0)
     val secondAlbum = albums.getOrNull(1)
     val firstCover = firstAlbum?.let { it.album.coverUri ?: it.moments.firstOrNull()?.imageUri }
+    val resolvedFirstCover = rememberResolvedMedia(firstCover)
     val firstIsVideo = firstAlbum?.let { it.album.coverUri == null && it.moments.firstOrNull()?.isVideo == true } == true
     val secondCover = secondAlbum?.let { it.album.coverUri ?: it.moments.firstOrNull()?.imageUri }
+    val resolvedSecondCover = rememberResolvedMedia(secondCover)
     val secondIsVideo = secondAlbum?.let { it.album.coverUri == null && it.moments.firstOrNull()?.isVideo == true } == true
 
     Box(
@@ -882,10 +975,10 @@ private fun AlbumStackIcon(
                 .graphicsLayer { rotationZ = -9f }
                 .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
         ) {
-            if (secondCover != null) {
-                val secondModel = remember(secondCover, secondIsVideo) {
+            if (resolvedSecondCover != null) {
+                val secondModel = remember(resolvedSecondCover, secondIsVideo) {
                     ImageRequest.Builder(context)
-                        .data(secondCover)
+                        .data(resolvedSecondCover)
                         .apply { if (secondIsVideo) videoFrameMillis(800) }
                         .size(120)
                         .precision(Precision.INEXACT)
@@ -911,10 +1004,10 @@ private fun AlbumStackIcon(
                 .graphicsLayer { rotationZ = 6f }
                 .border(1.2.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(6.dp))
         ) {
-            if (firstCover != null) {
-                val firstModel = remember(firstCover, firstIsVideo) {
+            if (resolvedFirstCover != null) {
+                val firstModel = remember(resolvedFirstCover, firstIsVideo) {
                     ImageRequest.Builder(context)
-                        .data(firstCover)
+                        .data(resolvedFirstCover)
                         .apply { if (firstIsVideo) videoFrameMillis(800) }
                         .size(120)
                         .precision(Precision.INEXACT)
@@ -1005,6 +1098,21 @@ private fun AlbumHeroHeader(
             .animateContentSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        if (entity.isPrivate) {
+            Surface(
+                shape = CircleShape,
+                color = budColor.copy(alpha = 0.16f),
+                shadowElevation = 0.dp,
+                modifier = Modifier.padding(bottom = 4.dp)
+            ) {
+                Text(
+                    text = "PRIVATE",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 1.sp),
+                    color = budColor,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+                )
+            }
+        }
         if (showMetaRow) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1318,18 +1426,21 @@ private fun PhotoPrintCard(
         label = "uncropTilt"
     )
 
-    val imageModel = remember(moment.imageUri, moment.isVideo) {
-        ImageRequest.Builder(context)
-            .data(moment.imageUri)
-            .apply {
-                if (moment.isVideo) videoFrameMillis(800)
-            }
-            .size(640)
-            .precision(Precision.INEXACT)
-            .build()
+    val resolvedImageUri = rememberResolvedMedia(moment.imageUri)
+    val imageModel = remember(resolvedImageUri, moment.isVideo) {
+        resolvedImageUri?.let {
+            ImageRequest.Builder(context)
+                .data(it)
+                .apply {
+                    if (moment.isVideo) videoFrameMillis(800)
+                }
+                .size(640)
+                .precision(Precision.INEXACT)
+                .build()
+        }
     }
 
-    val shouldPlayVideo = moment.isVideo && autoPlayVideos && isScrubberFocused && !isLightboxOpen
+    val shouldPlayVideo = moment.isVideo && autoPlayVideos && isScrubberFocused && !isLightboxOpen && resolvedImageUri != null
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -1361,9 +1472,9 @@ private fun PhotoPrintCard(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                if (shouldPlayVideo) {
+                if (shouldPlayVideo && resolvedImageUri != null) {
                     MomentVideoPlayer(
-                        uri = moment.imageUri,
+                        uri = resolvedImageUri,
                         isPlaying = true,
                         showControls = false,
                         isMuted = previewVideosMuted,

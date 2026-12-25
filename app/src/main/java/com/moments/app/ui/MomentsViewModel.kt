@@ -11,6 +11,7 @@ import com.moments.app.data.AlbumWithMoments
 import com.moments.app.data.MomentEntity
 import com.moments.app.data.MomentsDatabase
 import com.moments.app.data.PhotoMetadataReader
+import com.moments.app.data.PrivateVaultManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,7 +24,13 @@ import kotlinx.coroutines.withContext
 data class MomentsUiState(
     val isLoading: Boolean = true,
     val albums: List<AlbumWithMoments> = emptyList(),
+    val privateAlbums: List<AlbumWithMoments> = emptyList(),
     val activeAlbumId: String = "",
+    val activePrivateAlbumId: String = "",
+    val isPrivateMode: Boolean = false,
+    val isVaultUnlocked: Boolean = false,
+    val isPinConfigured: Boolean = false,
+    val isVaultBusy: Boolean = false,
     val isNightGarden: Boolean = false,
     val showHiddenBoxes: Boolean = false,
     val reverseVineOrder: Boolean = false,
@@ -33,14 +40,27 @@ data class MomentsUiState(
     val disableAtmosphere: Boolean = false,
     val previewVideosMuted: Boolean = false,
     val autoPlayVideos: Boolean = true,
-    val alwaysExpandMedia: Boolean = false
+    val alwaysExpandMedia: Boolean = false,
+    val enablePrivateAlbums: Boolean = false
 ) {
     val activeAlbum: AlbumWithMoments?
-        get() = albums.firstOrNull { it.album.id == activeAlbumId } ?: albums.firstOrNull()
+        get() = if (isPrivateMode && isVaultUnlocked) {
+            privateAlbums.firstOrNull { it.album.id == activePrivateAlbumId } ?: privateAlbums.firstOrNull()
+        } else {
+            albums.firstOrNull { it.album.id == activeAlbumId } ?: albums.firstOrNull()
+        }
+
+    val displayedHerbariumAlbums: List<AlbumWithMoments>
+        get() = if (isPrivateMode && isVaultUnlocked) privateAlbums else albums
 }
 
 private data class PreferenceSnapshot(
     val activeAlbumId: String,
+    val activePrivateAlbumId: String,
+    val isPrivateMode: Boolean,
+    val isVaultUnlocked: Boolean,
+    val isPinConfigured: Boolean,
+    val isVaultBusy: Boolean,
     val isNightGarden: Boolean,
     val showHiddenBoxes: Boolean,
     val reverseVineOrder: Boolean,
@@ -50,16 +70,25 @@ private data class PreferenceSnapshot(
     val disableAtmosphere: Boolean,
     val previewVideosMuted: Boolean,
     val autoPlayVideos: Boolean,
-    val alwaysExpandMedia: Boolean
+    val alwaysExpandMedia: Boolean,
+    val enablePrivateAlbums: Boolean
 )
 
 class MomentsViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("moments_prefs", Context.MODE_PRIVATE)
     private val dao = MomentsDatabase.getInstance(application).momentDao()
 
+    @Volatile
+    private var suppressNextAutoLock: Boolean = false
+
     private val prefState = MutableStateFlow(
         PreferenceSnapshot(
             activeAlbumId = prefs.getString(KEY_ACTIVE_ALBUM, "") ?: "",
+            activePrivateAlbumId = "",
+            isPrivateMode = false,
+            isVaultUnlocked = false,
+            isPinConfigured = PrivateVaultManager.isPinConfigured(application),
+            isVaultBusy = false,
             isNightGarden = prefs.getBoolean(KEY_NIGHT_GARDEN, false),
             showHiddenBoxes = prefs.getBoolean(KEY_SHOW_HIDDEN, false),
             reverseVineOrder = prefs.getBoolean(KEY_REVERSE_VINE, false),
@@ -69,21 +98,31 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             disableAtmosphere = prefs.getBoolean(KEY_DISABLE_ATMOSPHERE, false),
             previewVideosMuted = prefs.getBoolean(KEY_PREVIEW_VIDEOS_MUTED, false),
             autoPlayVideos = prefs.getBoolean(KEY_AUTO_PLAY_VIDEOS, true),
-            alwaysExpandMedia = prefs.getBoolean(KEY_ALWAYS_EXPAND_MEDIA, false)
+            alwaysExpandMedia = prefs.getBoolean(KEY_ALWAYS_EXPAND_MEDIA, false),
+            enablePrivateAlbums = prefs.getBoolean(KEY_ENABLE_PRIVATE_ALBUMS, false)
         )
     )
 
     val uiState: StateFlow<MomentsUiState> = combine(
         dao.observeAllAlbums(),
         prefState
-    ) { albums, p ->
-        val sorted = albums.map { item ->
+    ) { allAlbums, p ->
+        val sorted = allAlbums.map { item ->
             item.copy(moments = item.moments.sortedBy { it.sortOrder })
         }
+        val publicList = sorted.filter { !it.album.isPrivate }
+        val privateList = if (p.isVaultUnlocked) sorted.filter { it.album.isPrivate } else emptyList()
+
         MomentsUiState(
             isLoading = false,
-            albums = sorted,
+            albums = publicList,
+            privateAlbums = privateList,
             activeAlbumId = p.activeAlbumId,
+            activePrivateAlbumId = p.activePrivateAlbumId,
+            isPrivateMode = p.isPrivateMode && p.isVaultUnlocked,
+            isVaultUnlocked = p.isVaultUnlocked,
+            isPinConfigured = p.isPinConfigured,
+            isVaultBusy = p.isVaultBusy,
             isNightGarden = p.isNightGarden,
             showHiddenBoxes = p.showHiddenBoxes,
             reverseVineOrder = p.reverseVineOrder,
@@ -93,7 +132,8 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             disableAtmosphere = p.disableAtmosphere,
             previewVideosMuted = p.previewVideosMuted,
             autoPlayVideos = p.autoPlayVideos,
-            alwaysExpandMedia = p.alwaysExpandMedia
+            alwaysExpandMedia = p.alwaysExpandMedia,
+            enablePrivateAlbums = p.enablePrivateAlbums
         )
     }.stateIn(
         scope = viewModelScope,
@@ -102,6 +142,7 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             MomentsUiState(
                 isLoading = true,
                 activeAlbumId = p.activeAlbumId,
+                isPinConfigured = p.isPinConfigured,
                 isNightGarden = p.isNightGarden,
                 showHiddenBoxes = p.showHiddenBoxes,
                 reverseVineOrder = p.reverseVineOrder,
@@ -111,14 +152,19 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
                 disableAtmosphere = p.disableAtmosphere,
                 previewVideosMuted = p.previewVideosMuted,
                 autoPlayVideos = p.autoPlayVideos,
-                alwaysExpandMedia = p.alwaysExpandMedia
+                alwaysExpandMedia = p.alwaysExpandMedia,
+                enablePrivateAlbums = p.enablePrivateAlbums
             )
         }
     )
 
     fun selectAlbum(id: String) {
-        prefState.value = prefState.value.copy(activeAlbumId = id)
-        prefs.edit().putString(KEY_ACTIVE_ALBUM, id).apply()
+        if (prefState.value.isPrivateMode && prefState.value.isVaultUnlocked) {
+            prefState.value = prefState.value.copy(activePrivateAlbumId = id)
+        } else {
+            prefState.value = prefState.value.copy(activeAlbumId = id)
+            prefs.edit().putString(KEY_ACTIVE_ALBUM, id).apply()
+        }
     }
 
     fun toggleNightGarden() {
@@ -181,6 +227,100 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         prefs.edit().putBoolean(KEY_ALWAYS_EXPAND_MEDIA, next).apply()
     }
 
+    fun toggleEnablePrivateAlbums() {
+        val next = !prefState.value.enablePrivateAlbums
+        prefState.value = prefState.value.copy(enablePrivateAlbums = next)
+        prefs.edit().putBoolean(KEY_ENABLE_PRIVATE_ALBUMS, next).apply()
+        if (!next && prefState.value.isPrivateMode) {
+            lockPrivateVault()
+        }
+    }
+
+    /** Prevents the next ON_STOP from auto-locking when launching the Android Photo Picker. */
+    fun suppressAutoLockForPicker() {
+        suppressNextAutoLock = true
+    }
+
+    fun onAppBackgrounded() {
+        if (suppressNextAutoLock) return
+        if (prefState.value.isVaultUnlocked || prefState.value.isPrivateMode) {
+            lockPrivateVault()
+        }
+    }
+
+    fun onAppResumed() {
+        suppressNextAutoLock = false
+    }
+
+    fun setupPrivatePin(pin: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            prefState.value = prefState.value.copy(isVaultBusy = true)
+            val ok = withContext(Dispatchers.Default) {
+                PrivateVaultManager.setupPin(getApplication(), pin)
+            }
+            prefState.value = prefState.value.copy(
+                isVaultBusy = false,
+                isPinConfigured = ok || prefState.value.isPinConfigured,
+                isVaultUnlocked = ok,
+                isPrivateMode = ok
+            )
+            onResult(ok)
+        }
+    }
+
+    fun unlockPrivateVault(pin: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            prefState.value = prefState.value.copy(isVaultBusy = true)
+            val ok = withContext(Dispatchers.Default) {
+                PrivateVaultManager.unlock(getApplication(), pin)
+            }
+            prefState.value = prefState.value.copy(
+                isVaultBusy = false,
+                isVaultUnlocked = ok,
+                isPrivateMode = ok
+            )
+            onResult(ok)
+        }
+    }
+
+    fun changePrivatePin(oldPin: String, newPin: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            prefState.value = prefState.value.copy(isVaultBusy = true)
+            val ok = withContext(Dispatchers.Default) {
+                PrivateVaultManager.changePin(getApplication(), oldPin, newPin)
+            }
+            prefState.value = prefState.value.copy(isVaultBusy = false)
+            onResult(ok)
+        }
+    }
+
+    fun lockPrivateVault() {
+        PrivateVaultManager.lock(getApplication())
+        prefState.value = prefState.value.copy(
+            isPrivateMode = false,
+            isVaultUnlocked = false,
+            activePrivateAlbumId = ""
+        )
+    }
+
+    fun resetPrivateVault(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            prefState.value = prefState.value.copy(isVaultBusy = true)
+            withContext(Dispatchers.IO) {
+                dao.deleteAllPrivateAlbums()
+                PrivateVaultManager.resetVault(getApplication())
+            }
+            prefState.value = prefState.value.copy(
+                isVaultBusy = false,
+                isPinConfigured = false,
+                isVaultUnlocked = false,
+                isPrivateMode = false,
+                activePrivateAlbumId = ""
+            )
+            onDone()
+        }
+    }
+
     fun addMoments(
         title: String,
         dateOverride: String,
@@ -190,16 +330,23 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
     ) {
         val current = uiState.value.activeAlbum ?: return
         if (photoUris.isEmpty()) return
+        val isTargetPrivate = current.album.isPrivate
 
         viewModelScope.launch {
             val baseOrder = (current.moments.maxOfOrNull { it.sortOrder } ?: -1) + 1
             val cleanTitle = title.trim()
             val now = System.currentTimeMillis()
+            if (isTargetPrivate) prefState.value = prefState.value.copy(isVaultBusy = true)
 
             val newMoments = withContext(Dispatchers.IO) {
-                photoUris.mapIndexed { idx, uri ->
-                    persistUriPermission(uri)
+                photoUris.mapIndexedNotNull { idx, uri ->
+                    if (!isTargetPrivate) persistUriPermission(uri)
                     val meta = PhotoMetadataReader.read(getApplication(), uri)
+                    val storedUri = if (isTargetPrivate) {
+                        PrivateVaultManager.encryptIntoVault(getApplication(), uri, meta.isVideo) ?: return@mapIndexedNotNull null
+                    } else {
+                        uri.toString()
+                    }
                     val resolvedTitle = when {
                         cleanTitle.isEmpty() -> "Moment ${baseOrder + idx + 1}"
                         photoUris.size == 1 -> cleanTitle
@@ -213,14 +360,17 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
                         timeLabel = timeOverride.trim().ifEmpty { meta.timeLabel },
                         aspectRatio = meta.aspectRatio,
                         story = story.trim(),
-                        imageUri = uri.toString(),
+                        imageUri = storedUri,
                         sortOrder = baseOrder + idx,
                         isVideo = meta.isVideo,
                         durationMs = meta.durationMs
                     )
                 }
             }
-            dao.insertMoments(newMoments)
+            if (newMoments.isNotEmpty()) {
+                dao.insertMoments(newMoments)
+            }
+            if (isTargetPrivate) prefState.value = prefState.value.copy(isVaultBusy = false)
         }
     }
 
@@ -228,13 +378,16 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
 
+        val isTargetPrivate = prefState.value.isPrivateMode && prefState.value.isVaultUnlocked
         val now = System.currentTimeMillis()
         val albumId = "album-$now"
         val cleanLoc = location.trim().ifEmpty { "Personal Journal" }
         val cleanSeason = season.trim().ifEmpty { "2026" }
 
         viewModelScope.launch {
-            val nextSortOrder = (uiState.value.albums.maxOfOrNull { it.album.sortOrder } ?: -1) + 1
+            if (isTargetPrivate) prefState.value = prefState.value.copy(isVaultBusy = true)
+            val listForOrder = if (isTargetPrivate) uiState.value.privateAlbums else uiState.value.albums
+            val nextSortOrder = (listForOrder.maxOfOrNull { it.album.sortOrder } ?: -1) + 1
             dao.insertAlbum(
                 AlbumEntity(
                     id = albumId,
@@ -242,14 +395,20 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
                     location = cleanLoc,
                     season = cleanSeason,
                     subtitle = "A custom botanical creeper album woven from personal moments.",
-                    sortOrder = nextSortOrder
+                    sortOrder = nextSortOrder,
+                    isPrivate = isTargetPrivate
                 )
             )
 
             val moments = withContext(Dispatchers.IO) {
-                photoUris.mapIndexed { idx, uri ->
-                    persistUriPermission(uri)
+                photoUris.mapIndexedNotNull { idx, uri ->
+                    if (!isTargetPrivate) persistUriPermission(uri)
                     val meta = PhotoMetadataReader.read(getApplication(), uri)
+                    val storedUri = if (isTargetPrivate) {
+                        PrivateVaultManager.encryptIntoVault(getApplication(), uri, meta.isVideo) ?: return@mapIndexedNotNull null
+                    } else {
+                        uri.toString()
+                    }
                     MomentEntity(
                         id = "custom-$now-$idx",
                         albumId = albumId,
@@ -258,7 +417,7 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
                         timeLabel = meta.timeLabel,
                         aspectRatio = meta.aspectRatio,
                         story = "",
-                        imageUri = uri.toString(),
+                        imageUri = storedUri,
                         sortOrder = idx,
                         isVideo = meta.isVideo,
                         durationMs = meta.durationMs
@@ -269,6 +428,7 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             if (moments.isNotEmpty()) {
                 dao.insertMoments(moments)
             }
+            if (isTargetPrivate) prefState.value = prefState.value.copy(isVaultBusy = false)
             selectAlbum(albumId)
         }
     }
@@ -300,10 +460,88 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
 
     fun deleteAlbum(album: AlbumEntity) {
         viewModelScope.launch {
-            dao.deleteAlbum(album)
-            if (prefState.value.activeAlbumId == album.id) {
-                selectAlbum("")
+            val momentsToDelete = withContext(Dispatchers.IO) {
+                dao.getMomentsForAlbum(album.id)
             }
+            dao.deleteAlbum(album)
+            withContext(Dispatchers.IO) {
+                PrivateVaultManager.deleteStoredMedia(getApplication(), album.coverUri)
+                momentsToDelete.forEach { m ->
+                    PrivateVaultManager.deleteStoredMedia(getApplication(), m.imageUri)
+                }
+            }
+            if (album.isPrivate && prefState.value.activePrivateAlbumId == album.id) {
+                prefState.value = prefState.value.copy(activePrivateAlbumId = "")
+            } else if (!album.isPrivate && prefState.value.activeAlbumId == album.id) {
+                prefState.value = prefState.value.copy(activeAlbumId = "")
+                prefs.edit().putString(KEY_ACTIVE_ALBUM, "").apply()
+            }
+        }
+    }
+
+    /** Moves an album between Regular and Private, encrypting/decrypting all stored media cleanly. */
+    fun toggleAlbumPrivacy(album: AlbumEntity, onRequirePinSetup: () -> Unit) {
+        val targetPrivate = !album.isPrivate
+        if (targetPrivate && !PrivateVaultManager.isUnlocked()) {
+            onRequirePinSetup()
+            return
+        }
+
+        viewModelScope.launch {
+            prefState.value = prefState.value.copy(isVaultBusy = true)
+            withContext(Dispatchers.IO) {
+                val app = getApplication<Application>()
+                val existingMoments = dao.getMomentsForAlbum(album.id)
+                val uriMap = mutableMapOf<String, String>()
+
+                val updatedMoments = existingMoments.map { moment ->
+                    val newUri = if (targetPrivate) {
+                        if (PrivateVaultManager.isVaultUri(moment.imageUri)) {
+                            moment.imageUri
+                        } else {
+                            val enc = PrivateVaultManager.encryptIntoVault(app, Uri.parse(moment.imageUri), moment.isVideo)
+                                ?: moment.imageUri
+                            // Remove copy from regular_media if previously exported there
+                            PrivateVaultManager.deleteStoredMedia(app, moment.imageUri)
+                            enc
+                        }
+                    } else {
+                        if (PrivateVaultManager.isVaultUri(moment.imageUri)) {
+                            PrivateVaultManager.exportToRegularStorage(app, moment.imageUri) ?: moment.imageUri
+                        } else {
+                            moment.imageUri
+                        }
+                    }
+                    uriMap[moment.imageUri] = newUri
+                    moment.copy(imageUri = newUri)
+                }
+
+                val oldCover = album.coverUri
+                val newCover = when {
+                    oldCover == null -> null
+                    uriMap.containsKey(oldCover) -> uriMap[oldCover]
+                    targetPrivate && !PrivateVaultManager.isVaultUri(oldCover) -> {
+                        val enc = PrivateVaultManager.encryptIntoVault(app, Uri.parse(oldCover), false) ?: oldCover
+                        PrivateVaultManager.deleteStoredMedia(app, oldCover)
+                        enc
+                    }
+                    !targetPrivate && PrivateVaultManager.isVaultUri(oldCover) -> {
+                        PrivateVaultManager.exportToRegularStorage(app, oldCover) ?: oldCover
+                    }
+                    else -> oldCover
+                }
+
+                updatedMoments.forEach { dao.updateMoment(it) }
+                dao.updateAlbum(album.copy(isPrivate = targetPrivate, coverUri = newCover))
+            }
+
+            if (targetPrivate && prefState.value.activeAlbumId == album.id) {
+                prefState.value = prefState.value.copy(activeAlbumId = "")
+                prefs.edit().putString(KEY_ACTIVE_ALBUM, "").apply()
+            } else if (!targetPrivate && prefState.value.activePrivateAlbumId == album.id) {
+                prefState.value = prefState.value.copy(activePrivateAlbumId = "")
+            }
+            prefState.value = prefState.value.copy(isVaultBusy = false)
         }
     }
 
@@ -314,8 +552,27 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setAlbumCoverFromDevice(album: AlbumEntity, uri: Uri) {
-        persistUriPermission(uri)
-        updateAlbum(album.copy(coverUri = uri.toString(), coverBiasX = 0f, coverBiasY = 0f, coverScale = 1f))
+        viewModelScope.launch {
+            val storedCover = if (album.isPrivate) {
+                prefState.value = prefState.value.copy(isVaultBusy = true)
+                val enc = withContext(Dispatchers.IO) {
+                    PrivateVaultManager.encryptIntoVault(getApplication(), uri, false)
+                }
+                prefState.value = prefState.value.copy(isVaultBusy = false)
+                enc ?: return@launch
+            } else {
+                persistUriPermission(uri)
+                uri.toString()
+            }
+            dao.updateAlbum(
+                album.copy(
+                    coverUri = storedCover,
+                    coverBiasX = 0f,
+                    coverBiasY = 0f,
+                    coverScale = 1f
+                )
+            )
+        }
     }
 
     fun updateAlbumCoverCrop(album: AlbumEntity, biasX: Float, biasY: Float, scale: Float) {
@@ -337,6 +594,9 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
     fun deleteMoment(moment: MomentEntity) {
         viewModelScope.launch {
             dao.deleteMoment(moment)
+            withContext(Dispatchers.IO) {
+                PrivateVaultManager.deleteStoredMedia(getApplication(), moment.imageUri)
+            }
         }
     }
 
@@ -363,5 +623,6 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         private const val KEY_PREVIEW_VIDEOS_MUTED = "preview_videos_muted"
         private const val KEY_AUTO_PLAY_VIDEOS = "auto_play_videos"
         private const val KEY_ALWAYS_EXPAND_MEDIA = "always_expand_media"
+        private const val KEY_ENABLE_PRIVATE_ALBUMS = "enable_private_albums"
     }
 }

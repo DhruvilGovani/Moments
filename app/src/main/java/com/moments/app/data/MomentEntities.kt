@@ -23,6 +23,7 @@ data class AlbumEntity(
     val showSeason: Boolean = true,
     val showSubtitle: Boolean = true,
     val sortOrder: Int = 0,
+    val isPrivate: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
 )
 
