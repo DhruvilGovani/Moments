@@ -56,6 +56,13 @@ object PrivateVaultManager {
     private var unlockedMasterKey: ByteArray? = null
     private val fileLock = Any()
 
+    private fun setMasterKey(newKey: ByteArray) {
+        synchronized(fileLock) {
+            unlockedMasterKey?.fill(0)
+            unlockedMasterKey = newKey
+        }
+    }
+
     fun isVaultUri(uri: String?): Boolean = uri?.startsWith(VAULT_SCHEME) == true
 
     fun isPinConfigured(context: Context): Boolean {
