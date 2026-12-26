@@ -60,7 +60,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -77,7 +76,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -109,6 +107,7 @@ import com.moments.app.ui.components.NewAlbumDialog
 import com.moments.app.ui.components.PinDialogMode
 import com.moments.app.ui.components.PinPadDialog
 import com.moments.app.ui.components.SettingsDialog
+import com.moments.app.ui.components.VineSeedAnchor
 import com.moments.app.data.rememberResolvedMedia
 import com.moments.app.ui.components.bounceClick
 import com.moments.app.ui.components.formatDuration
@@ -124,6 +123,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.abs
 
 private const val CROPPED_ASPECT_RATIO = 1.48f
@@ -153,8 +153,7 @@ private fun computeSegmentProgress(
         return ((scrubberY - itemTop) / itemHeight).coerceIn(0f, 1f)
     }
 
-    val visibleIndices = layoutInfo.visibleItemsInfo.map { it.index }
-    val minVis = visibleIndices.minOrNull() ?: 0
+    val minVis = layoutInfo.visibleItemsInfo.minOfOrNull { it.index } ?: 0
     return if (targetListIdx < minVis) 1f else 0f
 }
 
@@ -276,6 +275,11 @@ fun MomentsScreen(
     var showForgotPinDialog by remember { mutableStateOf(false) }
     var pendingPrivacyAlbum by remember { mutableStateOf<AlbumEntity?>(null) }
 
+    LaunchedEffect(uiState.isPrivateMode, uiState.isVaultUnlocked) {
+        lightboxStartIndex = null
+        activeBoxEdit = null
+    }
+
     val vineColor = if (uiState.isNightGarden) MomentsPalette.Sage else MomentsPalette.Forest
     val leafColor = if (uiState.isNightGarden) MomentsPalette.DeepMoss else MomentsPalette.Moss
     val budColor = if (uiState.isNightGarden) MomentsPalette.GoldLeaf else MomentsPalette.Terracotta
@@ -339,19 +343,21 @@ fun MomentsScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                // Atmospheric GPU Particle Layer + Timeline wrapped as Haze source
+                // Atmospheric GPU Particle Layer kept behind photo cards and outside Haze source
+                // so continuous ambient motion never forces Haze to re-blur every frame.
+                if (!uiState.disableAtmosphere) {
+                    GardenAtmosphereOverlay(
+                        isNightGarden = uiState.isNightGarden,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                // Timeline wrapped as Haze source
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .haze(state = hazeState)
                 ) {
-                    if (!uiState.disableAtmosphere) {
-                        GardenAtmosphereOverlay(
-                            isNightGarden = uiState.isNightGarden,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-
                     if (uiState.isLoading) {
                         // Wait silently for Room initial emit to prevent empty-garden flash
                         Spacer(modifier = Modifier.fillMaxSize())
@@ -367,8 +373,8 @@ fun MomentsScreen(
                         EmptyGardenState(
                             budColor = budColor,
                             title = activeAlbum.album.title.limitTitle(25),
-                            subtitle = "This vine has no photos yet. Add your first moment.",
-                            buttonLabel = "Add First Photo",
+                            subtitle = "This vine has no photos or videos yet. Add your first moment.",
+                            buttonLabel = "Add First Moment",
                             onAction = { showAddMomentDialog = true }
                         )
                     } else {
@@ -387,6 +393,7 @@ fun MomentsScreen(
                                 AlbumHeroHeader(
                                     album = activeAlbum,
                                     budColor = budColor,
+                                    leafColor = leafColor,
                                     showHiddenBoxes = uiState.showHiddenBoxes,
                                     onTogglePin = {
                                         onUpdateAlbum(activeAlbum.album.copy(showLocationPin = !activeAlbum.album.showLocationPin))
@@ -968,7 +975,7 @@ private fun AlbumStackIcon(
         Surface(
             shape = RoundedCornerShape(6.dp),
             color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f),
-            shadowElevation = 2.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier
                 .size(width = 23.dp, height = 26.dp)
                 .offset(x = (-5).dp, y = (-1).dp)
@@ -1079,6 +1086,7 @@ private fun EmptyGardenState(
 private fun AlbumHeroHeader(
     album: AlbumWithMoments,
     budColor: Color,
+    leafColor: Color,
     showHiddenBoxes: Boolean,
     onTogglePin: () -> Unit,
     onEditLocation: () -> Unit,
@@ -1205,13 +1213,12 @@ private fun AlbumHeroHeader(
             color = budColor
         )
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(2.dp))
 
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(budColor)
+        VineSeedAnchor(
+            budColor = budColor,
+            leafColor = leafColor,
+            modifier = Modifier.size(22.dp)
         )
     }
 }
@@ -1343,7 +1350,7 @@ private fun MomentLabelBlock(
     ) {
         if (!showExpandedNote) {
             Text(
-                text = "LEAF ${String.format("%02d", index + 1)}",
+                text = "LEAF ${String.format(Locale.US, "%02d", index + 1)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.secondary
             )

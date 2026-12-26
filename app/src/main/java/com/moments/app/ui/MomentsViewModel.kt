@@ -295,12 +295,15 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun lockPrivateVault() {
-        PrivateVaultManager.lock(getApplication())
+        PrivateVaultManager.clearMasterKeyInMemory()
         prefState.value = prefState.value.copy(
             isPrivateMode = false,
             isVaultUnlocked = false,
             activePrivateAlbumId = ""
         )
+        viewModelScope.launch(Dispatchers.IO) {
+            PrivateVaultManager.wipePlaybackCache(getApplication())
+        }
     }
 
     fun resetPrivateVault(onDone: () -> Unit = {}) {
@@ -482,7 +485,7 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
     /** Moves an album between Regular and Private, encrypting/decrypting all stored media cleanly. */
     fun toggleAlbumPrivacy(album: AlbumEntity, onRequirePinSetup: () -> Unit) {
         val targetPrivate = !album.isPrivate
-        if (targetPrivate && !PrivateVaultManager.isUnlocked()) {
+        if (!PrivateVaultManager.isUnlocked()) {
             onRequirePinSetup()
             return
         }
@@ -500,10 +503,13 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
                             moment.imageUri
                         } else {
                             val enc = PrivateVaultManager.encryptIntoVault(app, Uri.parse(moment.imageUri), moment.isVideo)
-                                ?: moment.imageUri
-                            // Remove copy from regular_media if previously exported there
-                            PrivateVaultManager.deleteStoredMedia(app, moment.imageUri)
-                            enc
+                            if (enc != null) {
+                                // Only remove old copy from regular_media once encryption succeeds
+                                PrivateVaultManager.deleteStoredMedia(app, moment.imageUri)
+                                enc
+                            } else {
+                                moment.imageUri
+                            }
                         }
                     } else {
                         if (PrivateVaultManager.isVaultUri(moment.imageUri)) {
@@ -521,9 +527,13 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
                     oldCover == null -> null
                     uriMap.containsKey(oldCover) -> uriMap[oldCover]
                     targetPrivate && !PrivateVaultManager.isVaultUri(oldCover) -> {
-                        val enc = PrivateVaultManager.encryptIntoVault(app, Uri.parse(oldCover), false) ?: oldCover
-                        PrivateVaultManager.deleteStoredMedia(app, oldCover)
-                        enc
+                        val enc = PrivateVaultManager.encryptIntoVault(app, Uri.parse(oldCover), false)
+                        if (enc != null) {
+                            PrivateVaultManager.deleteStoredMedia(app, oldCover)
+                            enc
+                        } else {
+                            oldCover
+                        }
                     }
                     !targetPrivate && PrivateVaultManager.isVaultUri(oldCover) -> {
                         PrivateVaultManager.exportToRegularStorage(app, oldCover) ?: oldCover
@@ -564,8 +574,9 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
                 persistUriPermission(uri)
                 uri.toString()
             }
+            val latestAlbum = dao.getAlbumById(album.id) ?: album
             dao.updateAlbum(
-                album.copy(
+                latestAlbum.copy(
                     coverUri = storedCover,
                     coverBiasX = 0f,
                     coverBiasY = 0f,
@@ -593,9 +604,12 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
 
     fun deleteMoment(moment: MomentEntity) {
         viewModelScope.launch {
+            val album = dao.getAlbumById(moment.albumId)
             dao.deleteMoment(moment)
-            withContext(Dispatchers.IO) {
-                PrivateVaultManager.deleteStoredMedia(getApplication(), moment.imageUri)
+            if (album?.coverUri != moment.imageUri) {
+                withContext(Dispatchers.IO) {
+                    PrivateVaultManager.deleteStoredMedia(getApplication(), moment.imageUri)
+                }
             }
         }
     }

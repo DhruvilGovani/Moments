@@ -18,6 +18,9 @@ interface MomentDao {
     @Query("SELECT COUNT(*) FROM albums")
     suspend fun getAlbumCount(): Int
 
+    @Query("SELECT * FROM albums WHERE id = :albumId LIMIT 1")
+    suspend fun getAlbumById(albumId: String): AlbumEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAlbum(album: AlbumEntity)
 

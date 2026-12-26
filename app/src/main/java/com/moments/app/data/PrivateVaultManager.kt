@@ -63,6 +63,30 @@ object PrivateVaultManager {
         }
     }
 
+    private fun copyMasterKey(): ByteArray? = synchronized(fileLock) {
+        unlockedMasterKey?.copyOf()
+    }
+
+    /** Zeroes and drops the in-memory master key immediately without touching disk. */
+    fun clearMasterKeyInMemory() {
+        synchronized(fileLock) {
+            unlockedMasterKey?.fill(0)
+            unlockedMasterKey = null
+        }
+    }
+
+    /** Deletes decrypted playback cache and clears Coil memory cache (call off the main thread). */
+    fun wipePlaybackCache(context: Context) {
+        synchronized(fileLock) {
+            getPlaybackCacheDir(context).deleteRecursively()
+        }
+        try {
+            context.imageLoader.memoryCache?.clear()
+        } catch (_: Exception) {
+            // Safe ignore if ImageLoader isn't initialized yet
+        }
+    }
+
     fun isVaultUri(uri: String?): Boolean = uri?.startsWith(VAULT_SCHEME) == true
 
     fun isPinConfigured(context: Context): Boolean {
@@ -70,7 +94,7 @@ object PrivateVaultManager {
         return prefs.contains(KEY_SALT) && prefs.contains(KEY_IV) && prefs.contains(KEY_WRAPPED_MASTER)
     }
 
-    fun isUnlocked(): Boolean = unlockedMasterKey != null
+    fun isUnlocked(): Boolean = synchronized(fileLock) { unlockedMasterKey != null }
 
     /** Sets up a brand-new 4–6 digit PIN and unlocks the vault immediately. */
     fun setupPin(context: Context, pin: String): Boolean {
@@ -107,9 +131,16 @@ object PrivateVaultManager {
         val ivB64 = prefs.getString(KEY_IV, null) ?: return false
         val wrappedB64 = prefs.getString(KEY_WRAPPED_MASTER, null) ?: return false
 
-        val salt = Base64.decode(saltB64, Base64.NO_WRAP)
-        val iv = Base64.decode(ivB64, Base64.NO_WRAP)
-        val wrapped = Base64.decode(wrappedB64, Base64.NO_WRAP)
+        val salt: ByteArray
+        val iv: ByteArray
+        val wrapped: ByteArray
+        try {
+            salt = Base64.decode(saltB64, Base64.NO_WRAP)
+            iv = Base64.decode(ivB64, Base64.NO_WRAP)
+            wrapped = Base64.decode(wrappedB64, Base64.NO_WRAP)
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
         val pinKey = derivePinKey(pin, salt)
 
         return try {
@@ -130,7 +161,7 @@ object PrivateVaultManager {
     fun changePin(context: Context, oldPin: String, newPin: String): Boolean {
         if (!isValidPin(newPin)) return false
         if (!unlock(context, oldPin)) return false
-        val master = unlockedMasterKey?.copyOf() ?: return false
+        val master = copyMasterKey() ?: return false
 
         val rng = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also { rng.nextBytes(it) }
@@ -157,16 +188,8 @@ object PrivateVaultManager {
 
     /** Locks the vault, clears in-memory key, deletes temp decrypted cache, and clears Coil memory cache. */
     fun lock(context: Context) {
-        synchronized(fileLock) {
-            unlockedMasterKey?.fill(0)
-            unlockedMasterKey = null
-            getPlaybackCacheDir(context).deleteRecursively()
-        }
-        try {
-            context.imageLoader.memoryCache?.clear()
-        } catch (_: Exception) {
-            // Safe ignore if ImageLoader isn't initialized yet
-        }
+        clearMasterKeyInMemory()
+        wipePlaybackCache(context)
     }
 
     /** Permanently wipes all encrypted vault files, temp cache, and stored PIN metadata. */
@@ -186,7 +209,7 @@ object PrivateVaultManager {
 
     /** Copies and AES-256-GCM encrypts [sourceUri] into filesDir/private_vault/. Returns a `vault://` URI. */
     fun encryptIntoVault(context: Context, sourceUri: Uri, isVideo: Boolean): String? {
-        val master = unlockedMasterKey ?: return null
+        val master = copyMasterKey() ?: return null
         val ext = resolveExtension(context, sourceUri, isVideo)
         val fileName = "${UUID.randomUUID()}.$ext.mvault"
         val outFile = File(ensureVaultDir(context), fileName)
@@ -215,6 +238,8 @@ object PrivateVaultManager {
         } catch (_: Exception) {
             outFile.delete()
             null
+        } finally {
+            master.fill(0)
         }
     }
 
@@ -224,39 +249,43 @@ object PrivateVaultManager {
      */
     fun decryptToCache(context: Context, vaultUri: String): String? {
         if (!isVaultUri(vaultUri)) return vaultUri
-        val master = unlockedMasterKey ?: return null
-        val encryptedName = vaultUri.removePrefix(VAULT_SCHEME)
-        val srcFile = File(getVaultDir(context), encryptedName)
-        if (!srcFile.exists()) return null
+        val master = copyMasterKey() ?: return null
+        return try {
+            val encryptedName = vaultUri.removePrefix(VAULT_SCHEME)
+            val srcFile = File(getVaultDir(context), encryptedName)
+            if (!srcFile.exists()) return null
 
-        val plainName = encryptedName.removeSuffix(".mvault")
-        val cacheDir = getPlaybackCacheDir(context).apply { mkdirs() }
-        val dstFile = File(cacheDir, plainName)
+            val plainName = encryptedName.removeSuffix(".mvault")
+            val cacheDir = getPlaybackCacheDir(context).apply { mkdirs() }
+            val dstFile = File(cacheDir, plainName)
 
-        synchronized(fileLock) {
-            if (dstFile.exists() && dstFile.length() > 0L) {
-                return Uri.fromFile(dstFile).toString()
-            }
-            val tmpFile = File(cacheDir, "$plainName.tmp")
-            return try {
-                val ok = decryptFileTo(master, srcFile, tmpFile)
-                if (!ok || !tmpFile.renameTo(dstFile)) {
+            synchronized(fileLock) {
+                if (dstFile.exists() && dstFile.length() > 0L) {
+                    return Uri.fromFile(dstFile).toString()
+                }
+                val tmpFile = File(cacheDir, "$plainName.tmp")
+                try {
+                    val ok = decryptFileTo(master, srcFile, tmpFile)
+                    if (!ok || !tmpFile.renameTo(dstFile)) {
+                        tmpFile.delete()
+                        null
+                    } else {
+                        Uri.fromFile(dstFile).toString()
+                    }
+                } catch (_: Exception) {
                     tmpFile.delete()
                     null
-                } else {
-                    Uri.fromFile(dstFile).toString()
                 }
-            } catch (_: Exception) {
-                tmpFile.delete()
-                null
             }
+        } finally {
+            master.fill(0)
         }
     }
 
     /** Returns an already-decrypted cached `file://` URI without doing disk crypto I/O. */
     fun peekDecryptedPath(context: Context, vaultUri: String): String? {
         if (!isVaultUri(vaultUri)) return vaultUri
-        if (unlockedMasterKey == null) return null
+        if (!isUnlocked()) return null
         val plainName = vaultUri.removePrefix(VAULT_SCHEME).removeSuffix(".mvault")
         val dstFile = File(getPlaybackCacheDir(context), plainName)
         return if (dstFile.exists() && dstFile.length() > 0L) {
@@ -269,22 +298,26 @@ object PrivateVaultManager {
     /** Decrypts a `vault://` file permanently into filesDir/regular_media/ when moving an album back to Regular. */
     fun exportToRegularStorage(context: Context, vaultUri: String): String? {
         if (!isVaultUri(vaultUri)) return vaultUri
-        val master = unlockedMasterKey ?: return null
-        val encryptedName = vaultUri.removePrefix(VAULT_SCHEME)
-        val srcFile = File(getVaultDir(context), encryptedName)
-        if (!srcFile.exists()) return null
+        val master = copyMasterKey() ?: return null
+        return try {
+            val encryptedName = vaultUri.removePrefix(VAULT_SCHEME)
+            val srcFile = File(getVaultDir(context), encryptedName)
+            if (!srcFile.exists()) return null
 
-        val plainName = encryptedName.removeSuffix(".mvault")
-        val regularDir = File(context.filesDir, REGULAR_MEDIA_DIR_NAME).apply { mkdirs() }
-        val dstFile = File(regularDir, plainName)
-        val ok = decryptFileTo(master, srcFile, dstFile)
-        return if (ok) {
-            srcFile.delete()
-            File(getPlaybackCacheDir(context), plainName).delete()
-            Uri.fromFile(dstFile).toString()
-        } else {
-            dstFile.delete()
-            null
+            val plainName = encryptedName.removeSuffix(".mvault")
+            val regularDir = File(context.filesDir, REGULAR_MEDIA_DIR_NAME).apply { mkdirs() }
+            val dstFile = File(regularDir, plainName)
+            val ok = decryptFileTo(master, srcFile, dstFile)
+            if (ok) {
+                srcFile.delete()
+                File(getPlaybackCacheDir(context), plainName).delete()
+                Uri.fromFile(dstFile).toString()
+            } else {
+                dstFile.delete()
+                null
+            }
+        } finally {
+            master.fill(0)
         }
     }
 
@@ -299,7 +332,8 @@ object PrivateVaultManager {
             val path = Uri.parse(uri).path ?: return
             val file = File(path)
             val regularDir = File(context.filesDir, REGULAR_MEDIA_DIR_NAME)
-            if (file.canonicalPath.startsWith(regularDir.canonicalPath)) {
+            val regularPrefix = regularDir.canonicalPath + File.separator
+            if (file.canonicalPath.startsWith(regularPrefix)) {
                 file.delete()
             }
         }
@@ -339,8 +373,12 @@ object PrivateVaultManager {
 
     private fun derivePinKey(pin: String, salt: ByteArray): ByteArray {
         val spec = PBEKeySpec(pin.toCharArray(), salt, PBKDF2_ITERATIONS, KEY_BITS)
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        return factory.generateSecret(spec).encoded
+        return try {
+            val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            factory.generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
     }
 
     fun isValidPin(pin: String): Boolean = pin.length in 4..6 && pin.all { it.isDigit() }

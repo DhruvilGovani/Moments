@@ -14,6 +14,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +70,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -91,11 +95,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -106,9 +113,11 @@ import coil.size.Precision
 import com.moments.app.data.AlbumEntity
 import com.moments.app.data.AlbumWithMoments
 import com.moments.app.data.MomentEntity
+import com.moments.app.data.PrivateVaultManager
 import com.moments.app.data.rememberResolvedMedia
 import com.moments.app.ui.theme.MomentsPalette
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @Composable
 fun LightboxOverlay(
@@ -139,6 +148,7 @@ fun LightboxOverlay(
     var zoomScale by remember(currentMoment.id) { mutableStateOf(1f) }
     var panX by remember(currentMoment.id) { mutableStateOf(0f) }
     var panY by remember(currentMoment.id) { mutableStateOf(0f) }
+    var stageSize by remember { mutableStateOf(IntSize.Zero) }
 
     Box(
         modifier = Modifier
@@ -171,7 +181,7 @@ fun LightboxOverlay(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "${String.format("%02d", safePage + 1)} / ${String.format("%02d", moments.size)} • ${albumTitle.limitTitle(16)}",
+                        text = "${String.format(Locale.US, "%02d", safePage + 1)} / ${String.format(Locale.US, "%02d", moments.size)} • ${albumTitle.limitTitle(16)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFFB5BEB8)
                     )
@@ -259,7 +269,8 @@ fun LightboxOverlay(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 10.dp)
+                    .onSizeChanged { stageSize = it },
                 contentAlignment = Alignment.Center
             ) {
                 HorizontalPager(
@@ -270,6 +281,7 @@ fun LightboxOverlay(
                     val pageMoment = moments[page]
                     val isCurrent = page == safePage
                     val resolvedUri = rememberResolvedMedia(pageMoment.imageUri)
+                    val isDecrypting = PrivateVaultManager.isVaultUri(pageMoment.imageUri) && resolvedUri == null
 
                     if (pageMoment.isVideo) {
                         Box(
@@ -279,7 +291,13 @@ fun LightboxOverlay(
                             contentAlignment = Alignment.Center
                         ) {
                             if (resolvedUri == null) {
-                                Box(modifier = Modifier.fillMaxSize())
+                                if (isDecrypting) {
+                                    CircularProgressIndicator(
+                                        color = MomentsPalette.Sage,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                }
                             } else if (isCurrent) {
                                 MomentVideoPlayer(
                                     uri = resolvedUri,
@@ -321,43 +339,59 @@ fun LightboxOverlay(
                                         }
                                     )
                                 }
-                                .then(
-                                    if (isCurrent && zoomScale > 1.05f) {
-                                        Modifier.pointerInput(page) {
-                                            detectTransformGestures { _, pan, zoom, _ ->
-                                                val nextScale = (zoomScale * zoom).coerceIn(1f, 3f)
+                                .pointerInput(page, isCurrent) {
+                                    if (!isCurrent) return@pointerInput
+                                    awaitEachGesture {
+                                        do {
+                                            val event = awaitPointerEvent()
+                                            val pressedCount = event.changes.count { it.pressed }
+                                            if (pressedCount > 1 || zoomScale > 1.05f) {
+                                                val zoomChange = event.calculateZoom()
+                                                val panChange = event.calculatePan()
+                                                val nextScale = (zoomScale * zoomChange).coerceIn(1f, 3f)
                                                 zoomScale = nextScale
                                                 if (nextScale <= 1.05f) {
                                                     panX = 0f
                                                     panY = 0f
                                                 } else {
-                                                    panX = (panX + pan.x).coerceIn(-600f, 600f)
-                                                    panY = (panY + pan.y).coerceIn(-600f, 600f)
+                                                    val maxPanX = if (stageSize.width > 0) (stageSize.width * (nextScale - 1f)) / 2f else 0f
+                                                    val maxPanY = if (stageSize.height > 0) (stageSize.height * (nextScale - 1f)) / 2f else 0f
+                                                    panX = (panX + panChange.x).coerceIn(-maxPanX, maxPanX)
+                                                    panY = (panY + panChange.y).coerceIn(-maxPanY, maxPanY)
+                                                }
+                                                event.changes.forEach { change ->
+                                                    if (change.positionChanged()) change.consume()
                                                 }
                                             }
-                                        }
-                                    } else {
-                                        Modifier
+                                        } while (event.changes.any { it.pressed })
                                     }
-                                ),
+                                },
                             contentAlignment = Alignment.Center
                         ) {
-                            AsyncImage(
-                                model = resolvedUri,
-                                contentDescription = pageMoment.title,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .graphicsLayer {
-                                        if (isCurrent) {
-                                            scaleX = zoomScale
-                                            scaleY = zoomScale
-                                            translationX = panX
-                                            translationY = panY
+                            if (isDecrypting) {
+                                CircularProgressIndicator(
+                                    color = MomentsPalette.Sage,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            } else {
+                                AsyncImage(
+                                    model = resolvedUri,
+                                    contentDescription = pageMoment.title,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .graphicsLayer {
+                                            if (isCurrent) {
+                                                scaleX = zoomScale
+                                                scaleY = zoomScale
+                                                translationX = panX
+                                                translationY = panY
+                                            }
                                         }
-                                    }
-                            )
+                                )
+                            }
                         }
                     }
                 }
@@ -1208,8 +1242,19 @@ fun EditAlbumDialog(
     var coverBiasX by remember(album.id) { mutableStateOf(album.coverBiasX) }
     var coverBiasY by remember(album.id) { mutableStateOf(album.coverBiasY) }
     var coverScale by remember(album.id) { mutableStateOf(album.coverScale) }
+    var pendingPrivateCover by remember(album.id) { mutableStateOf(false) }
     var showCropDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+
+    LaunchedEffect(album.coverUri) {
+        if (pendingPrivateCover && PrivateVaultManager.isVaultUri(album.coverUri)) {
+            selectedCover = album.coverUri
+            coverBiasX = 0f
+            coverBiasY = 0f
+            coverScale = 1f
+            pendingPrivateCover = false
+        }
+    }
 
     val effectiveCover = selectedCover ?: albumWithMoments.moments.firstOrNull()?.imageUri
 
@@ -1217,7 +1262,11 @@ fun EditAlbumDialog(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            selectedCover = uri.toString()
+            if (album.isPrivate) {
+                pendingPrivateCover = true
+            } else {
+                selectedCover = uri.toString()
+            }
             onPickDeviceCover(album, uri)
         }
     }
@@ -1341,7 +1390,10 @@ fun EditAlbumDialog(
                                     color = if (isCover) MaterialTheme.colorScheme.tertiary else Color.Transparent,
                                     shape = RoundedCornerShape(10.dp)
                                 )
-                                .clickable { selectedCover = moment.imageUri }
+                                .clickable {
+                                    pendingPrivateCover = false
+                                    selectedCover = moment.imageUri
+                                }
                         )
                     }
                 }
@@ -1396,13 +1448,18 @@ fun EditAlbumDialog(
                         Button(
                             onClick = {
                                 if (title.isNotBlank()) {
+                                    val safeCover = if (album.isPrivate && selectedCover != null && !PrivateVaultManager.isVaultUri(selectedCover)) {
+                                        album.coverUri
+                                    } else {
+                                        selectedCover
+                                    }
                                     onSave(
                                         album.copy(
                                             title = title.trim(),
                                             location = location.trim().ifEmpty { "Personal Journal" },
                                             season = season.trim().ifEmpty { "2026" },
                                             subtitle = subtitle.trim(),
-                                            coverUri = selectedCover,
+                                            coverUri = safeCover,
                                             coverBiasX = coverBiasX,
                                             coverBiasY = coverBiasY,
                                             coverScale = coverScale
@@ -1431,7 +1488,12 @@ fun EditAlbumDialog(
                 coverBiasX = bx
                 coverBiasY = by
                 coverScale = sc
-                onUpdateCoverCrop(album.copy(coverUri = selectedCover), bx, by, sc)
+                val safeCover = if (album.isPrivate && selectedCover != null && !PrivateVaultManager.isVaultUri(selectedCover)) {
+                    album.coverUri
+                } else {
+                    selectedCover
+                }
+                onUpdateCoverCrop(album.copy(coverUri = safeCover), bx, by, sc)
                 showCropDialog = false
             },
             onDismiss = { showCropDialog = false }

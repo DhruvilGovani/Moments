@@ -42,8 +42,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(uiState.hideSystemNavBar) {
+            LaunchedEffect(uiState.hideSystemNavBar, uiState.isNightGarden) {
                 val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !uiState.isNightGarden
+                controller.isAppearanceLightNavigationBars = !uiState.isNightGarden
                 controller.systemBarsBehavior =
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 if (uiState.hideSystemNavBar) {

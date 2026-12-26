@@ -69,7 +69,7 @@ fun GardenAtmosphereOverlay(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 14000, easing = LinearEasing),
+            animation = tween(durationMillis = 28000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "ambientTime"
@@ -87,9 +87,9 @@ fun GardenAtmosphereOverlay(
             val fireflyGlow = Color(0xFFD8B878)
 
             particles.forEach { p ->
-                val px = ((p.xFrac + sin(time + p.phase) * p.speedX + 1f) % 1f) * w
-                val py = ((p.yFrac + cos(time * 0.8f + p.phase) * p.speedY + 1f) % 1f) * h
-                val pulse = 0.35f + 0.65f * (0.5f + 0.5f * sin(time * 2f + p.phase))
+                val px = ((p.xFrac + sin(time * 2f + p.phase) * p.speedX + 1f) % 1f) * w
+                val py = ((p.yFrac + cos(time * 2f + p.phase) * p.speedY + 1f) % 1f) * h
+                val pulse = 0.35f + 0.65f * (0.5f + 0.5f * sin(time * 4f + p.phase))
                 val r = p.sizeDp.dp.toPx()
 
                 // Soft outer aura
@@ -113,15 +113,18 @@ fun GardenAtmosphereOverlay(
             val dustColor = Color(0xFFD8B878)
             val petalColor = Color(0xFF5C7A67)
             val warmPetal = Color(0xFFC86D51)
+            val drift = time / (2f * PI.toFloat())
 
             particles.forEachIndexed { idx, p ->
-                val drift = time / (2f * PI.toFloat())
-                val px = ((p.xFrac + drift * 0.25f + sin(time + p.phase) * 0.03f) % 1f) * w
-                val py = ((p.yFrac + drift * 0.35f) % 1f) * h
+                // Integer cycle multipliers ensure seamless wrap when drift resets 1f -> 0f
+                val swayX = sin(time * 2f + p.phase) * 0.035f
+                val px = ((p.xFrac + swayX + 1f) % 1f) * w
+                val py = ((p.yFrac + drift) % 1f) * h
                 val r = p.sizeDp.dp.toPx()
 
                 if (p.isAccent) {
-                    val angle = (time * 30f + idx * 45f) % 360f
+                    val spinDir = if (idx % 2 == 0) 1f else -1f
+                    val angle = (drift * 360f * spinDir + idx * 45f) % 360f
                     petalPath.reset()
                     petalPath.moveTo(px, py)
                     petalPath.quadraticTo(px + r * 1.4f, py - r * 1.2f, px + r * 2.6f, py)

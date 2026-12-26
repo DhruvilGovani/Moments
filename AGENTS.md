@@ -15,7 +15,7 @@ Guide for any AI agent working on **Moments** (`com.moments.app`). Check the rep
 - **Visual & reference-driven:** I frequently share screenshots, screen recordings, or reference UIs. Study them closely and match layout, spacing, proportions, colors, typography, and motion feel accurately.
 - **Iterative & fast:** I often send compact batches of 2–4 UI/feature tweaks at a time. Execute them cleanly together.
 - **Network drops:** If I simply say **"continue"**, pick up immediately from the exact step where you left off.
-- **When I use `/grill-me` or `/plan`:** Walk through decisions **one focused question at a time** (with a `(Recommended)` option first) *before* writing code.
+- **When I use `/grill-me` or `/plan`:** Ask focused questions before writing code (multiple at a time is fine, with a `(Recommended)` option first).
 - **When I ask for ideas or options** (e.g., architecture, online sync, redesigns): explain the options first and **do NOT start coding** until I give the green light.
 
 ---
