@@ -63,9 +63,9 @@ Guide for any AI agent working on **Moments** (`com.moments.app`). Check the rep
 - **Removed / Reverted:**
   - `index.html` prototype removed so GitHub Languages stays pure Kotlin.
   - Earlier Firebase/Cloudinary server sync code was fully reverted — do not re-add.
-- **Shared Albums (2-step plan):**
-  - *Step 1 (done):* Offline `.moments` ZIP export/import (full quality + >100 MB warning, Private warning + receiver chooses Normal/Private, Share Sheet + Save File + open `.moments` files directly).
-  - *Step 2 (next):* Google Drive (BYO-15GB) live two-way sync via Drive link + QR code (optional 6-char passcode) with a **Gardener** admin system (creator is default Gardener, can promote others, delete photos, and manage/remove member edit/view access).
+- **Shared Albums (both steps done):**
+  - *Step 1:* Offline `.moments` ZIP export/import (full quality + >100 MB warning, Private warning + receiver chooses Normal/Private, Share Sheet + Save File + open `.moments` files directly).
+  - *Step 2:* Pure Google Drive (BYO-15GB, zero Firebase) live two-way sync via Drive link + QR code (`moments://join?folder=...`), member-only Drive permissions, conflict-free per-moment JSON under `_moments/`, themed **Members** menu on shared albums, and **Gardener** (folder owner) add/kick controls. Each uploader's photos/videos count against their own 15 GB Drive. `INTERNET` permission is strictly for user-initiated Drive sync (zero telemetry/background uploads).
 
 ---
 

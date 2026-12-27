@@ -54,12 +54,15 @@ import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -96,8 +99,12 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.videoFrameMillis
 import coil.size.Precision
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.common.api.ApiException
 import com.moments.app.data.AlbumEntity
 import com.moments.app.data.AlbumWithMoments
+import com.moments.app.data.DriveMember
+import com.moments.app.data.DriveSyncManager
 import com.moments.app.data.MomentEntity
 import com.moments.app.ui.components.AboutScreen
 import com.moments.app.ui.components.AddMomentDialog
@@ -105,16 +112,19 @@ import com.moments.app.ui.components.AlbumsScreen
 import com.moments.app.ui.components.CreeperVineSegment
 import com.moments.app.ui.components.EditAlbumDialog
 import com.moments.app.ui.components.EditBoxDialog
+import com.moments.app.ui.components.EnableLiveShareDialog
 import com.moments.app.ui.components.ExportAlbumDialog
 import com.moments.app.ui.components.ForgotPinDialog
 import com.moments.app.ui.components.GardenAtmosphereOverlay
 import com.moments.app.ui.components.ImportAlbumDialog
+import com.moments.app.ui.components.JoinSharedAlbumDialog
 import com.moments.app.ui.components.LightboxOverlay
 import com.moments.app.ui.components.MomentVideoPlayer
 import com.moments.app.ui.components.NewAlbumDialog
 import com.moments.app.ui.components.PinDialogMode
 import com.moments.app.ui.components.PinPadDialog
 import com.moments.app.ui.components.SettingsDialog
+import com.moments.app.ui.components.SharedMembersDialog
 import com.moments.app.ui.components.VineSeedAnchor
 import com.moments.app.data.rememberResolvedMedia
 import com.moments.app.ui.components.bounceClick
@@ -195,6 +205,8 @@ fun MomentsScreen(
     uiState: MomentsUiState,
     pendingImportUri: Uri? = null,
     onConsumePendingImport: () -> Unit = {},
+    pendingJoinFolderId: String? = null,
+    onConsumePendingJoin: () -> Unit = {},
     onSelectAlbum: (String) -> Unit,
     onToggleNightGarden: () -> Unit,
     onToggleShowHiddenBoxes: () -> Unit,
@@ -226,7 +238,15 @@ fun MomentsScreen(
     onDeleteMoment: (MomentEntity) -> Unit,
     onExportAlbumToShareFile: (AlbumWithMoments, (File?) -> Unit) -> Unit = { _, cb -> cb(null) },
     onExportAlbumToUri: (AlbumWithMoments, Uri, (Boolean) -> Unit) -> Unit = { _, _, cb -> cb(false) },
-    onImportAlbumFromArchive: (Uri, Boolean, (Boolean, String?) -> Unit) -> Unit = { _, _, cb -> cb(false, null) }
+    onImportAlbumFromArchive: (Uri, Boolean, (Boolean, String?) -> Unit) -> Unit = { _, _, cb -> cb(false, null) },
+    onRefreshDriveAccount: () -> Unit = {},
+    onSignOutDrive: () -> Unit = {},
+    onEnableLiveSharing: (AlbumWithMoments, (Boolean, String?) -> Unit) -> Unit = { _, cb -> cb(false, null) },
+    onSyncSharedAlbum: (AlbumWithMoments, (Boolean, String?) -> Unit) -> Unit = { _, cb -> cb(false, null) },
+    onLoadDriveMembers: (String) -> Unit = {},
+    onAddDriveMember: (String, String, (Boolean, String?) -> Unit) -> Unit = { _, _, cb -> cb(false, null) },
+    onKickDriveMember: (String, DriveMember, (Boolean, String?) -> Unit) -> Unit = { _, _, cb -> cb(false, null) },
+    onJoinSharedAlbum: (String, Boolean, (Boolean, Boolean, String?, String?) -> Unit) -> Unit = { _, _, cb -> cb(false, false, null, null) }
 ) {
     val context = LocalContext.current
     val activeAlbum = uiState.activeAlbum
@@ -292,6 +312,33 @@ fun MomentsScreen(
     var exportingAlbumId by remember { mutableStateOf<String?>(null) }
     var activeImportUri by remember { mutableStateOf<Uri?>(null) }
     var pendingPrivateImportUri by remember { mutableStateOf<Uri?>(null) }
+    var enableLiveShareAlbumId by remember { mutableStateOf<String?>(null) }
+    var membersAlbumId by remember { mutableStateOf<String?>(null) }
+    var showJoinDialog by remember { mutableStateOf(false) }
+    var joinInitialInput by remember { mutableStateOf("") }
+    var joinNoAccessFolderId by remember { mutableStateOf<String?>(null) }
+    var pendingPrivateJoinFolderId by remember { mutableStateOf<String?>(null) }
+
+    val googleSignInLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        try {
+            GoogleSignIn.getSignedInAccountFromIntent(result.data)
+                .getResult(ApiException::class.java)
+            onRefreshDriveAccount()
+            Toast.makeText(context, "Signed in with Google", Toast.LENGTH_SHORT).show()
+        } catch (e: ApiException) {
+            onRefreshDriveAccount()
+            Toast.makeText(context, "Google sign-in canceled or failed (${e.statusCode})", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            onRefreshDriveAccount()
+        }
+    }
+
+    val launchGoogleSignIn: () -> Unit = {
+        onSuppressAutoLockForPicker()
+        googleSignInLauncher.launch(DriveSyncManager.buildSignInIntent(context))
+    }
 
     val importArchivePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -308,10 +355,29 @@ fun MomentsScreen(
         }
     }
 
+    LaunchedEffect(pendingJoinFolderId) {
+        if (!pendingJoinFolderId.isNullOrBlank()) {
+            joinInitialInput = DriveSyncManager.buildMomentsJoinLink(pendingJoinFolderId)
+            joinNoAccessFolderId = null
+            showJoinDialog = true
+            onConsumePendingJoin()
+        }
+    }
+
+    // Quietly refresh a shared album when opened while signed into Google Drive
+    LaunchedEffect(activeAlbum?.album?.id, uiState.driveAccount?.email) {
+        val current = activeAlbum
+        if (current != null && current.album.isSharedAlbum && uiState.driveAccount != null) {
+            onSyncSharedAlbum(current) { _, _ -> }
+        }
+    }
+
     LaunchedEffect(uiState.isPrivateMode, uiState.isVaultUnlocked) {
         lightboxStartIndex = null
         activeBoxEdit = null
         exportingAlbumId = null
+        enableLiveShareAlbumId = null
+        membersAlbumId = null
     }
 
     val vineColor = if (uiState.isNightGarden) MomentsPalette.Sage else MomentsPalette.Forest
@@ -429,6 +495,21 @@ fun MomentsScreen(
                                     budColor = budColor,
                                     leafColor = leafColor,
                                     showHiddenBoxes = uiState.showHiddenBoxes,
+                                    isDriveSyncing = uiState.isDriveSyncing,
+                                    onOpenMembers = { membersAlbumId = activeAlbum.album.id },
+                                    onSyncNow = {
+                                        if (uiState.driveAccount == null) {
+                                            launchGoogleSignIn()
+                                        } else {
+                                            onSyncSharedAlbum(activeAlbum) { ok, msg ->
+                                                Toast.makeText(
+                                                    context,
+                                                    msg ?: if (ok) "Up to date" else "Sync failed",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    },
                                     onTogglePin = {
                                         onUpdateAlbum(activeAlbum.album.copy(showLocationPin = !activeAlbum.album.showLocationPin))
                                     },
@@ -587,6 +668,16 @@ fun MomentsScreen(
                                     showAddMenu = false
                                     onSuppressAutoLockForPicker()
                                     importArchivePicker.launch(arrayOf("*/*"))
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Join Shared Album") },
+                                leadingIcon = { Icon(Icons.Rounded.GroupAdd, contentDescription = null) },
+                                onClick = {
+                                    showAddMenu = false
+                                    joinInitialInput = ""
+                                    joinNoAccessFolderId = null
+                                    showJoinDialog = true
                                 }
                             )
                         }
@@ -794,6 +885,13 @@ fun MomentsScreen(
                     activePinDialogMode = if (uiState.isPinConfigured) PinDialogMode.UNLOCK else PinDialogMode.SETUP
                 }
             },
+            onOpenLiveShare = { targetAlbum ->
+                if (targetAlbum.isSharedAlbum) {
+                    membersAlbumId = targetAlbum.id
+                } else {
+                    enableLiveShareAlbumId = targetAlbum.id
+                }
+            },
             onExportAlbum = { targetAlbum -> exportingAlbumId = targetAlbum.id },
             onSave = { updated -> onUpdateAlbum(updated) },
             onPickDeviceCover = onSetAlbumCoverFromDevice,
@@ -882,6 +980,108 @@ fun MomentsScreen(
         )
     }
 
+    // Google Drive Live Share Enable Dialog
+    val enableShareAlbum = enableLiveShareAlbumId?.let { id ->
+        uiState.displayedHerbariumAlbums.firstOrNull { it.album.id == id }
+    }
+    enableShareAlbum?.let { albumItem ->
+        EnableLiveShareDialog(
+            albumWithMoments = albumItem,
+            driveAccount = uiState.driveAccount,
+            isBusy = uiState.isDriveSyncing,
+            onSignInClick = launchGoogleSignIn,
+            onConfirmEnable = {
+                onEnableLiveSharing(albumItem) { ok, err ->
+                    if (ok) {
+                        enableLiveShareAlbumId = null
+                        membersAlbumId = albumItem.album.id
+                        Toast.makeText(context, "Live Sync turned on!", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, err ?: "Couldn't turn on Live Sync", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onDismiss = { enableLiveShareAlbumId = null }
+        )
+    }
+
+    // Shared Album Members & Invite Dialog
+    val membersAlbum = membersAlbumId?.let { id ->
+        uiState.displayedHerbariumAlbums.firstOrNull { it.album.id == id }
+    }
+    membersAlbum?.let { albumItem ->
+        val folderId = albumItem.album.driveFolderId ?: ""
+        SharedMembersDialog(
+            albumWithMoments = albumItem,
+            driveAccount = uiState.driveAccount,
+            members = uiState.driveMembers,
+            isLoadingMembers = uiState.isLoadingMembers,
+            isSyncing = uiState.isDriveSyncing,
+            onSignInClick = launchGoogleSignIn,
+            onSignOutClick = {
+                onSignOutDrive()
+                Toast.makeText(context, "Signed out of Google Drive", Toast.LENGTH_SHORT).show()
+            },
+            onSyncNow = {
+                onSyncSharedAlbum(albumItem) { ok, msg ->
+                    Toast.makeText(
+                        context,
+                        msg ?: if (ok) "Up to date" else "Sync failed",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            onRefreshMembers = {
+                if (folderId.isNotBlank()) onLoadDriveMembers(folderId)
+            },
+            onAddMember = { email, cb ->
+                if (folderId.isNotBlank()) onAddDriveMember(folderId, email, cb) else cb(false, "No Drive folder linked")
+            },
+            onKickMember = { member, cb ->
+                if (folderId.isNotBlank()) onKickDriveMember(folderId, member, cb) else cb(false, "No Drive folder linked")
+            },
+            onBeforeShareSheet = onSuppressAutoLockForPicker,
+            onDismiss = { membersAlbumId = null }
+        )
+    }
+
+    // Join Shared Album Dialog
+    if (showJoinDialog) {
+        JoinSharedAlbumDialog(
+            initialInput = joinInitialInput,
+            driveAccount = uiState.driveAccount,
+            enablePrivateAlbums = uiState.enablePrivateAlbums,
+            isBusy = uiState.isDriveSyncing,
+            noAccessFolderId = joinNoAccessFolderId,
+            onSignInClick = launchGoogleSignIn,
+            onJoin = { folderId, importAsPrivate ->
+                if (importAsPrivate && !uiState.isVaultUnlocked) {
+                    pendingPrivateJoinFolderId = folderId
+                    showJoinDialog = false
+                    activePinDialogMode = if (uiState.isPinConfigured) PinDialogMode.UNLOCK else PinDialogMode.SETUP
+                } else {
+                    joinNoAccessFolderId = null
+                    onJoinSharedAlbum(folderId, importAsPrivate) { ok, noAccess, title, err ->
+                        if (ok) {
+                            showJoinDialog = false
+                            showMoreAlbumsScreen = false
+                            scope.launch { listState.scrollToItem(0) }
+                            Toast.makeText(context, "Joined \"${title ?: "Shared Album"}\"", Toast.LENGTH_SHORT).show()
+                        } else if (noAccess) {
+                            joinNoAccessFolderId = folderId
+                        } else {
+                            Toast.makeText(context, err ?: "Couldn't join album", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            },
+            onDismiss = {
+                showJoinDialog = false
+                joinNoAccessFolderId = null
+            }
+        )
+    }
+
     // Private Vault PIN Dialog
     activePinDialogMode?.let { mode ->
         PinPadDialog(
@@ -908,6 +1108,23 @@ fun MomentsScreen(
                                 if (importedOk) {
                                     showMoreAlbumsScreen = false
                                     scope.launch { listState.scrollToItem(0) }
+                                }
+                            }
+                        }
+                        val pendingJoin = pendingPrivateJoinFolderId
+                        pendingPrivateJoinFolderId = null
+                        if (pendingJoin != null) {
+                            onJoinSharedAlbum(pendingJoin, true) { joinedOk, noAccess, title, err ->
+                                if (joinedOk) {
+                                    showMoreAlbumsScreen = false
+                                    scope.launch { listState.scrollToItem(0) }
+                                    Toast.makeText(context, "Joined \"${title ?: "Shared Album"}\" to Private", Toast.LENGTH_SHORT).show()
+                                } else if (noAccess) {
+                                    joinInitialInput = DriveSyncManager.buildMomentsJoinLink(pendingJoin)
+                                    joinNoAccessFolderId = pendingJoin
+                                    showJoinDialog = true
+                                } else {
+                                    Toast.makeText(context, err ?: "Couldn't join album", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }
@@ -938,6 +1155,23 @@ fun MomentsScreen(
                                 }
                             }
                         }
+                        val pendingJoin = pendingPrivateJoinFolderId
+                        pendingPrivateJoinFolderId = null
+                        if (pendingJoin != null) {
+                            onJoinSharedAlbum(pendingJoin, true) { joinedOk, noAccess, title, err ->
+                                if (joinedOk) {
+                                    showMoreAlbumsScreen = false
+                                    scope.launch { listState.scrollToItem(0) }
+                                    Toast.makeText(context, "Joined \"${title ?: "Shared Album"}\" to Private", Toast.LENGTH_SHORT).show()
+                                } else if (noAccess) {
+                                    joinInitialInput = DriveSyncManager.buildMomentsJoinLink(pendingJoin)
+                                    joinNoAccessFolderId = pendingJoin
+                                    showJoinDialog = true
+                                } else {
+                                    Toast.makeText(context, err ?: "Couldn't join album", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
                     }
                     cb(ok)
                 }
@@ -947,12 +1181,14 @@ fun MomentsScreen(
                 activePinDialogMode = null
                 pendingPrivacyAlbum = null
                 pendingPrivateImportUri = null
+                pendingPrivateJoinFolderId = null
                 showForgotPinDialog = true
             },
             onDismiss = {
                 activePinDialogMode = null
                 pendingPrivacyAlbum = null
                 pendingPrivateImportUri = null
+                pendingPrivateJoinFolderId = null
             }
         )
     }
@@ -1243,6 +1479,9 @@ private fun AlbumHeroHeader(
     budColor: Color,
     leafColor: Color,
     showHiddenBoxes: Boolean,
+    isDriveSyncing: Boolean = false,
+    onOpenMembers: () -> Unit = {},
+    onSyncNow: () -> Unit = {},
     onTogglePin: () -> Unit,
     onEditLocation: () -> Unit,
     onToggleLocation: () -> Unit,
@@ -1261,19 +1500,76 @@ private fun AlbumHeroHeader(
             .animateContentSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (entity.isPrivate) {
-            Surface(
-                shape = CircleShape,
-                color = budColor.copy(alpha = 0.16f),
-                shadowElevation = 0.dp,
-                modifier = Modifier.padding(bottom = 4.dp)
+        if (entity.isPrivate || entity.isSharedAlbum) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(bottom = 5.dp)
             ) {
-                Text(
-                    text = "PRIVATE",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 1.sp),
-                    color = budColor,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
-                )
+                if (entity.isPrivate) {
+                    Surface(
+                        shape = CircleShape,
+                        color = budColor.copy(alpha = 0.16f),
+                        shadowElevation = 0.dp
+                    ) {
+                        Text(
+                            text = "PRIVATE",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 1.sp),
+                            color = budColor,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                if (entity.isSharedAlbum) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+                        shadowElevation = 0.dp,
+                        modifier = Modifier.bounceClick(pressedScale = 0.92f, onClick = onOpenMembers)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Group,
+                                contentDescription = "Shared album members",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "MEMBERS",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.8.sp),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
+                        shadowElevation = 0.dp,
+                        modifier = Modifier.bounceClick(pressedScale = 0.92f, onClick = onSyncNow)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Sync,
+                                contentDescription = "Sync album",
+                                tint = if (isDriveSyncing) budColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = if (isDriveSyncing) "SYNCING" else "SYNC",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.6.sp),
+                                color = if (isDriveSyncing) budColor else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
         }
         if (showMetaRow) {

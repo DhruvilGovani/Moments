@@ -89,4 +89,10 @@ dependencies {
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
+
+    // Google Sign-In & OAuth token access for BYO-15GB Google Drive shared albums
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
+
+    // Lightweight pure-Java QR code generator for shared album invites
+    implementation("com.google.zxing:core:3.5.3")
 }

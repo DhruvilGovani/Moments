@@ -9,6 +9,9 @@ import androidx.lifecycle.viewModelScope
 import com.moments.app.data.AlbumArchiveManager
 import com.moments.app.data.AlbumEntity
 import com.moments.app.data.AlbumWithMoments
+import com.moments.app.data.DriveAccountInfo
+import com.moments.app.data.DriveMember
+import com.moments.app.data.DriveSyncManager
 import com.moments.app.data.MomentEntity
 import com.moments.app.data.MomentsDatabase
 import com.moments.app.data.PhotoMetadataReader
@@ -34,6 +37,10 @@ data class MomentsUiState(
     val isPinConfigured: Boolean = false,
     val isVaultBusy: Boolean = false,
     val isArchiveBusy: Boolean = false,
+    val driveAccount: DriveAccountInfo? = null,
+    val isDriveSyncing: Boolean = false,
+    val driveMembers: List<DriveMember> = emptyList(),
+    val isLoadingMembers: Boolean = false,
     val isNightGarden: Boolean = false,
     val showHiddenBoxes: Boolean = false,
     val reverseVineOrder: Boolean = false,
@@ -65,6 +72,10 @@ private data class PreferenceSnapshot(
     val isPinConfigured: Boolean,
     val isVaultBusy: Boolean,
     val isArchiveBusy: Boolean,
+    val driveAccount: DriveAccountInfo?,
+    val isDriveSyncing: Boolean,
+    val driveMembers: List<DriveMember>,
+    val isLoadingMembers: Boolean,
     val isNightGarden: Boolean,
     val showHiddenBoxes: Boolean,
     val reverseVineOrder: Boolean,
@@ -94,6 +105,10 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             isPinConfigured = PrivateVaultManager.isPinConfigured(application),
             isVaultBusy = false,
             isArchiveBusy = false,
+            driveAccount = DriveSyncManager.getAccountInfo(application),
+            isDriveSyncing = false,
+            driveMembers = emptyList(),
+            isLoadingMembers = false,
             isNightGarden = prefs.getBoolean(KEY_NIGHT_GARDEN, false),
             showHiddenBoxes = prefs.getBoolean(KEY_SHOW_HIDDEN, false),
             reverseVineOrder = prefs.getBoolean(KEY_REVERSE_VINE, false),
@@ -129,6 +144,10 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             isPinConfigured = p.isPinConfigured,
             isVaultBusy = p.isVaultBusy,
             isArchiveBusy = p.isArchiveBusy,
+            driveAccount = p.driveAccount,
+            isDriveSyncing = p.isDriveSyncing,
+            driveMembers = p.driveMembers,
+            isLoadingMembers = p.isLoadingMembers,
             isNightGarden = p.isNightGarden,
             showHiddenBoxes = p.showHiddenBoxes,
             reverseVineOrder = p.reverseVineOrder,
@@ -378,6 +397,11 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             }
             if (newMoments.isNotEmpty()) {
                 dao.insertMoments(newMoments)
+                val targetAlbum = dao.getAlbumById(albumId)
+                if (targetAlbum?.isSharedAlbum == true && prefState.value.driveAccount != null) {
+                    val refreshedMoments = withContext(Dispatchers.IO) { dao.getMomentsForAlbum(albumId) }
+                    syncSharedAlbum(AlbumWithMoments(targetAlbum, refreshedMoments))
+                }
             }
             if (isTargetPrivate) prefState.value = prefState.value.copy(isVaultBusy = false)
         }
@@ -450,14 +474,17 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         newStory: String
     ) {
         viewModelScope.launch {
-            dao.updateMoment(
-                moment.copy(
-                    title = newTitle.trim().ifEmpty { moment.title },
-                    dateLabel = newDate.trim().ifEmpty { moment.dateLabel },
-                    timeLabel = newTime.trim().ifEmpty { moment.timeLabel },
-                    story = newStory.trim()
-                )
+            val updated = moment.copy(
+                title = newTitle.trim().ifEmpty { moment.title },
+                dateLabel = newDate.trim().ifEmpty { moment.dateLabel },
+                timeLabel = newTime.trim().ifEmpty { moment.timeLabel },
+                story = newStory.trim(),
+                updatedAt = System.currentTimeMillis()
             )
+            dao.updateMoment(updated)
+            if (updated.driveMetaFileId != null) {
+                DriveSyncManager.pushMomentEdit(getApplication(), updated)
+            }
         }
     }
 
@@ -612,10 +639,167 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             val album = dao.getAlbumById(moment.albumId)
             dao.deleteMoment(moment)
+            if (moment.driveMetaFileId != null || moment.driveFileId != null) {
+                DriveSyncManager.deleteRemoteMoment(getApplication(), moment)
+            }
             if (album?.coverUri != moment.imageUri) {
                 withContext(Dispatchers.IO) {
                     PrivateVaultManager.deleteStoredMedia(getApplication(), moment.imageUri)
                 }
+            }
+        }
+    }
+
+    fun refreshDriveAccount() {
+        prefState.value = prefState.value.copy(
+            driveAccount = DriveSyncManager.getAccountInfo(getApplication())
+        )
+    }
+
+    fun signOutDrive() {
+        DriveSyncManager.signOut(getApplication()) {
+            prefState.value = prefState.value.copy(
+                driveAccount = null,
+                driveMembers = emptyList()
+            )
+        }
+    }
+
+    fun enableLiveSharing(
+        albumWithMoments: AlbumWithMoments,
+        onResult: (Boolean, String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            prefState.value = prefState.value.copy(isDriveSyncing = true)
+            val result = DriveSyncManager.enableLiveSharing(getApplication(), albumWithMoments)
+            if (result.ok && result.album != null) {
+                withContext(Dispatchers.IO) {
+                    dao.updateAlbum(result.album)
+                    result.moments.forEach { dao.updateMoment(it) }
+                }
+                prefState.value = prefState.value.copy(isDriveSyncing = false)
+                onResult(true, null)
+            } else {
+                prefState.value = prefState.value.copy(isDriveSyncing = false)
+                onResult(false, result.error)
+            }
+        }
+    }
+
+    fun syncSharedAlbum(
+        albumWithMoments: AlbumWithMoments,
+        onResult: (Boolean, String?) -> Unit = { _, _ -> }
+    ) {
+        if (prefState.value.isDriveSyncing) return
+        viewModelScope.launch {
+            prefState.value = prefState.value.copy(isDriveSyncing = true)
+            val result = DriveSyncManager.syncAlbum(getApplication(), albumWithMoments)
+            if (result.ok && result.album != null) {
+                withContext(Dispatchers.IO) {
+                    if (result.toUpsert.isNotEmpty()) {
+                        dao.insertMoments(result.toUpsert)
+                    }
+                    result.toDelete.forEach { dead ->
+                        dao.deleteMoment(dead)
+                        if (result.album.coverUri != dead.imageUri) {
+                            PrivateVaultManager.deleteStoredMedia(getApplication(), dead.imageUri)
+                        }
+                    }
+                    dao.updateAlbum(result.album)
+                }
+                prefState.value = prefState.value.copy(isDriveSyncing = false)
+                val summary = buildString {
+                    val parts = mutableListOf<String>()
+                    if (result.addedCount > 0) parts.add("+${result.addedCount} new")
+                    if (result.uploadedCount > 0) parts.add("${result.uploadedCount} uploaded")
+                    if (result.updatedCount > 0) parts.add("${result.updatedCount} updated")
+                    if (result.removedCount > 0) parts.add("${result.removedCount} removed")
+                    if (parts.isEmpty()) append("Up to date") else append(parts.joinToString(", "))
+                }
+                onResult(true, summary)
+            } else {
+                prefState.value = prefState.value.copy(isDriveSyncing = false)
+                onResult(false, result.error)
+            }
+        }
+    }
+
+    fun loadDriveMembers(folderId: String) {
+        viewModelScope.launch {
+            prefState.value = prefState.value.copy(isLoadingMembers = true)
+            val res = DriveSyncManager.listMembers(getApplication(), folderId)
+            prefState.value = prefState.value.copy(
+                isLoadingMembers = false,
+                driveMembers = res.getOrDefault(emptyList())
+            )
+        }
+    }
+
+    fun addDriveMember(
+        folderId: String,
+        email: String,
+        onResult: (Boolean, String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = DriveSyncManager.addMember(getApplication(), folderId, email)
+            if (res.isSuccess) {
+                loadDriveMembers(folderId)
+                onResult(true, null)
+            } else {
+                onResult(false, res.exceptionOrNull()?.message)
+            }
+        }
+    }
+
+    fun kickDriveMember(
+        folderId: String,
+        member: DriveMember,
+        onResult: (Boolean, String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = DriveSyncManager.removeMember(getApplication(), folderId, member.permissionId)
+            if (res.isSuccess) {
+                loadDriveMembers(folderId)
+                onResult(true, null)
+            } else {
+                onResult(false, res.exceptionOrNull()?.message)
+            }
+        }
+    }
+
+    fun joinSharedAlbum(
+        folderId: String,
+        importAsPrivate: Boolean,
+        onResult: (Boolean, Boolean, String?, String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            prefState.value = prefState.value.copy(isDriveSyncing = true)
+            val result = DriveSyncManager.joinSharedAlbum(getApplication(), folderId, importAsPrivate)
+            if (result.ok && result.album != null) {
+                withContext(Dispatchers.IO) {
+                    dao.insertAlbum(result.album)
+                    if (result.moments.isNotEmpty()) {
+                        dao.insertMoments(result.moments)
+                    }
+                }
+                if (importAsPrivate) {
+                    prefState.value = prefState.value.copy(
+                        isDriveSyncing = false,
+                        isPrivateMode = true,
+                        activePrivateAlbumId = result.album.id
+                    )
+                } else {
+                    prefState.value = prefState.value.copy(
+                        isDriveSyncing = false,
+                        isPrivateMode = false,
+                        activeAlbumId = result.album.id
+                    )
+                    prefs.edit().putString(KEY_ACTIVE_ALBUM, result.album.id).apply()
+                }
+                onResult(true, false, result.album.title, null)
+            } else {
+                prefState.value = prefState.value.copy(isDriveSyncing = false)
+                onResult(false, result.noAccess, null, result.error)
             }
         }
     }

@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Used solely when the user enables/uses Google Drive Live Shared Albums -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:name=".MomentsApplication"
         android:allowBackup="false"
@@ -17,6 +20,14 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="moments"
+                    android:host="join" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

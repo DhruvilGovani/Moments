@@ -24,7 +24,11 @@ data class AlbumEntity(
     val showSubtitle: Boolean = true,
     val sortOrder: Int = 0,
     val isPrivate: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val driveFolderId: String? = null,
+    val isSharedAlbum: Boolean = false,
+    val isGardener: Boolean = false,
+    val lastSyncedAt: Long = 0L
 )
 
 @Entity(
@@ -51,7 +55,11 @@ data class MomentEntity(
     val sortOrder: Int,
     val showTitle: Boolean = true,
     val isVideo: Boolean = false,
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    val driveFileId: String? = null,
+    val driveMetaFileId: String? = null,
+    val ownerEmail: String? = null,
+    val updatedAt: Long = 0L
 )
 
 data class AlbumWithMoments(

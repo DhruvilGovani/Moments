@@ -19,17 +19,19 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.moments.app.data.DriveSyncManager
 import com.moments.app.ui.MomentsScreen
 import com.moments.app.ui.MomentsViewModel
 import com.moments.app.ui.theme.MomentsTheme
 
 class MainActivity : ComponentActivity() {
     private var incomingArchiveUri by mutableStateOf<Uri?>(null)
+    private var incomingJoinFolderId by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        incomingArchiveUri = extractArchiveUri(intent)
+        handleIncomingIntent(intent)
         setContent {
             val viewModel: MomentsViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsState()
@@ -67,6 +69,8 @@ class MainActivity : ComponentActivity() {
                     uiState = uiState,
                     pendingImportUri = incomingArchiveUri,
                     onConsumePendingImport = { incomingArchiveUri = null },
+                    pendingJoinFolderId = incomingJoinFolderId,
+                    onConsumePendingJoin = { incomingJoinFolderId = null },
                     onSelectAlbum = viewModel::selectAlbum,
                     onToggleNightGarden = viewModel::toggleNightGarden,
                     onToggleShowHiddenBoxes = viewModel::toggleShowHiddenBoxes,
@@ -98,7 +102,15 @@ class MainActivity : ComponentActivity() {
                     onDeleteMoment = viewModel::deleteMoment,
                     onExportAlbumToShareFile = viewModel::exportAlbumToShareFile,
                     onExportAlbumToUri = viewModel::exportAlbumToUri,
-                    onImportAlbumFromArchive = viewModel::importAlbumFromArchive
+                    onImportAlbumFromArchive = viewModel::importAlbumFromArchive,
+                    onRefreshDriveAccount = viewModel::refreshDriveAccount,
+                    onSignOutDrive = viewModel::signOutDrive,
+                    onEnableLiveSharing = viewModel::enableLiveSharing,
+                    onSyncSharedAlbum = viewModel::syncSharedAlbum,
+                    onLoadDriveMembers = viewModel::loadDriveMembers,
+                    onAddDriveMember = viewModel::addDriveMember,
+                    onKickDriveMember = viewModel::kickDriveMember,
+                    onJoinSharedAlbum = viewModel::joinSharedAlbum
                 )
             }
         }
@@ -107,13 +119,18 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        extractArchiveUri(intent)?.let { uri ->
-            incomingArchiveUri = uri
-        }
+        handleIncomingIntent(intent)
     }
 
-    private fun extractArchiveUri(intent: Intent?): Uri? {
-        if (intent?.action != Intent.ACTION_VIEW) return null
-        return intent.data
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val data = intent.data ?: return
+        if (data.scheme.equals("moments", ignoreCase = true) && data.host.equals("join", ignoreCase = true)) {
+            DriveSyncManager.parseFolderId(data.toString())?.let { fid ->
+                incomingJoinFolderId = fid
+            }
+        } else {
+            incomingArchiveUri = data
+        }
     }
 }

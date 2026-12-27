@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DarkMode
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
@@ -1228,6 +1230,7 @@ fun EditAlbumDialog(
     enablePrivateAlbums: Boolean = false,
     onBeforeLaunchPicker: () -> Unit = {},
     onTogglePrivacy: (AlbumEntity) -> Unit = {},
+    onOpenLiveShare: (AlbumEntity) -> Unit = {},
     onExportAlbum: (AlbumEntity) -> Unit = {},
     onSave: (AlbumEntity) -> Unit,
     onPickDeviceCover: (AlbumEntity, Uri) -> Unit,
@@ -1398,6 +1401,23 @@ fun EditAlbumDialog(
                                 }
                         )
                     }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        onOpenLiveShare(album)
+                        onDismiss()
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = if (album.isSharedAlbum) Icons.Rounded.Group else Icons.Rounded.CloudUpload,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (album.isSharedAlbum) "Members & Live Sync" else "Live Sync (Google Drive)")
                 }
 
                 OutlinedButton(
