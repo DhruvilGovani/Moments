@@ -397,9 +397,9 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             }
             if (newMoments.isNotEmpty()) {
                 dao.insertMoments(newMoments)
-                val targetAlbum = dao.getAlbumById(albumId)
+                val targetAlbum = dao.getAlbumById(current.album.id)
                 if (targetAlbum?.isSharedAlbum == true && prefState.value.driveAccount != null) {
-                    val refreshedMoments = withContext(Dispatchers.IO) { dao.getMomentsForAlbum(albumId) }
+                    val refreshedMoments = withContext(Dispatchers.IO) { dao.getMomentsForAlbum(current.album.id) }
                     syncSharedAlbum(AlbumWithMoments(targetAlbum, refreshedMoments))
                 }
             }

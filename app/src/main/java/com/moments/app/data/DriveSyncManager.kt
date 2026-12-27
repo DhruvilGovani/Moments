@@ -359,7 +359,8 @@ object DriveSyncManager {
             for (mf in metaFiles) {
                 val mObj = downloadJson(context, account, mf.id) ?: continue
                 if (mObj.optBoolean("deleted", false)) continue
-                val driveFileId = mObj.optString("driveFileId", "").ifBlank { continue }
+                val driveFileId = mObj.optString("driveFileId", "")
+                if (driveFileId.isBlank()) continue
                 val isVideo = mObj.optBoolean("isVideo", false)
                 val fileName = mObj.optString("fileName", if (isVideo) "video.mp4" else "photo.jpg")
                 val localUri = driveFileToLocalUri[driveFileId] ?: downloadAndStoreMedia(
@@ -505,7 +506,8 @@ object DriveSyncManager {
 
         for (mf in remoteMetaFiles) {
             val mObj = downloadJson(context, account, mf.id) ?: continue
-            val id = mObj.optString("id", "").ifBlank { continue }
+            val id = mObj.optString("id", "")
+            if (id.isBlank()) continue
             seenRemoteIds.add(id)
             val isDeleted = mObj.optBoolean("deleted", false)
             val local = localById[id]
@@ -520,7 +522,8 @@ object DriveSyncManager {
 
             val remoteUpdatedAt = mObj.optLong("updatedAt", 0L)
             if (local == null) {
-                val driveFileId = mObj.optString("driveFileId", "").ifBlank { continue }
+                val driveFileId = mObj.optString("driveFileId", "")
+                if (driveFileId.isBlank()) continue
                 val isVideo = mObj.optBoolean("isVideo", false)
                 val fileName = mObj.optString("fileName", if (isVideo) "video.mp4" else "photo.jpg")
                 val localUri = downloadAndStoreMedia(
