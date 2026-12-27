@@ -1,5 +1,7 @@
 package com.moments.app
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -8,6 +10,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -20,9 +24,12 @@ import com.moments.app.ui.MomentsViewModel
 import com.moments.app.ui.theme.MomentsTheme
 
 class MainActivity : ComponentActivity() {
+    private var incomingArchiveUri by mutableStateOf<Uri?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        incomingArchiveUri = extractArchiveUri(intent)
         setContent {
             val viewModel: MomentsViewModel = viewModel()
             val uiState by viewModel.uiState.collectAsState()
@@ -58,6 +65,8 @@ class MainActivity : ComponentActivity() {
             MomentsTheme(darkTheme = uiState.isNightGarden) {
                 MomentsScreen(
                     uiState = uiState,
+                    pendingImportUri = incomingArchiveUri,
+                    onConsumePendingImport = { incomingArchiveUri = null },
                     onSelectAlbum = viewModel::selectAlbum,
                     onToggleNightGarden = viewModel::toggleNightGarden,
                     onToggleShowHiddenBoxes = viewModel::toggleShowHiddenBoxes,
@@ -86,9 +95,25 @@ class MainActivity : ComponentActivity() {
                     onSetAlbumCoverFromDevice = viewModel::setAlbumCoverFromDevice,
                     onUpdateAlbumCoverCrop = viewModel::updateAlbumCoverCrop,
                     onToggleMomentTitleVisibility = viewModel::toggleMomentTitleVisibility,
-                    onDeleteMoment = viewModel::deleteMoment
+                    onDeleteMoment = viewModel::deleteMoment,
+                    onExportAlbumToShareFile = viewModel::exportAlbumToShareFile,
+                    onExportAlbumToUri = viewModel::exportAlbumToUri,
+                    onImportAlbumFromArchive = viewModel::importAlbumFromArchive
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractArchiveUri(intent)?.let { uri ->
+            incomingArchiveUri = uri
+        }
+    }
+
+    private fun extractArchiveUri(intent: Intent?): Uri? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        return intent.data
     }
 }

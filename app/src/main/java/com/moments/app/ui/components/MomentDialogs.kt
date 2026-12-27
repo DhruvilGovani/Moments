@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Title
 import androidx.compose.material.icons.rounded.Tune
@@ -1227,6 +1228,7 @@ fun EditAlbumDialog(
     enablePrivateAlbums: Boolean = false,
     onBeforeLaunchPicker: () -> Unit = {},
     onTogglePrivacy: (AlbumEntity) -> Unit = {},
+    onExportAlbum: (AlbumEntity) -> Unit = {},
     onSave: (AlbumEntity) -> Unit,
     onPickDeviceCover: (AlbumEntity, Uri) -> Unit,
     onUpdateCoverCrop: (AlbumEntity, Float, Float, Float) -> Unit,
@@ -1396,6 +1398,23 @@ fun EditAlbumDialog(
                                 }
                         )
                     }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        onExportAlbum(album)
+                        onDismiss()
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Export / Share (.moments)")
                 }
 
                 if (enablePrivateAlbums || album.isPrivate) {

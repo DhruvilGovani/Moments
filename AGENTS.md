@@ -63,7 +63,9 @@ Guide for any AI agent working on **Moments** (`com.moments.app`). Check the rep
 - **Removed / Reverted:**
   - `index.html` prototype removed so GitHub Languages stays pure Kotlin.
   - Earlier Firebase/Cloudinary server sync code was fully reverted — do not re-add.
-- **Parked Idea (do not build until asked):** Shared Albums via **Google Drive (BYO-15GB)** with a 6-character code.
+- **Shared Albums (2-step plan):**
+  - *Step 1 (done):* Offline `.moments` ZIP export/import (full quality + >100 MB warning, Private warning + receiver chooses Normal/Private, Share Sheet + Save File + open `.moments` files directly).
+  - *Step 2 (next):* Google Drive (BYO-15GB) live two-way sync via Drive link + QR code (optional 6-char passcode) with a **Gardener** admin system (creator is default Gardener, can promote others, delete photos, and manage/remove member edit/view access).
 
 ---
 

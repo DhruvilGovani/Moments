@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.moments.app.data.AlbumArchiveManager
 import com.moments.app.data.AlbumEntity
 import com.moments.app.data.AlbumWithMoments
 import com.moments.app.data.MomentEntity
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 data class MomentsUiState(
     val isLoading: Boolean = true,
@@ -31,6 +33,7 @@ data class MomentsUiState(
     val isVaultUnlocked: Boolean = false,
     val isPinConfigured: Boolean = false,
     val isVaultBusy: Boolean = false,
+    val isArchiveBusy: Boolean = false,
     val isNightGarden: Boolean = false,
     val showHiddenBoxes: Boolean = false,
     val reverseVineOrder: Boolean = false,
@@ -61,6 +64,7 @@ private data class PreferenceSnapshot(
     val isVaultUnlocked: Boolean,
     val isPinConfigured: Boolean,
     val isVaultBusy: Boolean,
+    val isArchiveBusy: Boolean,
     val isNightGarden: Boolean,
     val showHiddenBoxes: Boolean,
     val reverseVineOrder: Boolean,
@@ -89,6 +93,7 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             isVaultUnlocked = false,
             isPinConfigured = PrivateVaultManager.isPinConfigured(application),
             isVaultBusy = false,
+            isArchiveBusy = false,
             isNightGarden = prefs.getBoolean(KEY_NIGHT_GARDEN, false),
             showHiddenBoxes = prefs.getBoolean(KEY_SHOW_HIDDEN, false),
             reverseVineOrder = prefs.getBoolean(KEY_REVERSE_VINE, false),
@@ -123,6 +128,7 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
             isVaultUnlocked = p.isVaultUnlocked,
             isPinConfigured = p.isPinConfigured,
             isVaultBusy = p.isVaultBusy,
+            isArchiveBusy = p.isArchiveBusy,
             isNightGarden = p.isNightGarden,
             showHiddenBoxes = p.showHiddenBoxes,
             reverseVineOrder = p.reverseVineOrder,
@@ -610,6 +616,68 @@ class MomentsViewModel(application: Application) : AndroidViewModel(application)
                 withContext(Dispatchers.IO) {
                     PrivateVaultManager.deleteStoredMedia(getApplication(), moment.imageUri)
                 }
+            }
+        }
+    }
+
+    fun exportAlbumToShareFile(
+        albumWithMoments: AlbumWithMoments,
+        onResult: (File?) -> Unit
+    ) {
+        viewModelScope.launch {
+            prefState.value = prefState.value.copy(isArchiveBusy = true)
+            val file = AlbumArchiveManager.exportToShareFile(getApplication(), albumWithMoments)
+            prefState.value = prefState.value.copy(isArchiveBusy = false)
+            onResult(file)
+        }
+    }
+
+    fun exportAlbumToUri(
+        albumWithMoments: AlbumWithMoments,
+        targetUri: Uri,
+        onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            prefState.value = prefState.value.copy(isArchiveBusy = true)
+            val ok = AlbumArchiveManager.exportToUri(getApplication(), albumWithMoments, targetUri)
+            prefState.value = prefState.value.copy(isArchiveBusy = false)
+            onResult(ok)
+        }
+    }
+
+    fun importAlbumFromArchive(
+        archiveUri: Uri,
+        importAsPrivate: Boolean,
+        onResult: (Boolean, String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            prefState.value = prefState.value.copy(isArchiveBusy = true)
+            val imported = AlbumArchiveManager.importArchive(getApplication(), archiveUri, importAsPrivate)
+            if (imported != null) {
+                withContext(Dispatchers.IO) {
+                    dao.insertAlbum(imported.album)
+                    if (imported.moments.isNotEmpty()) {
+                        dao.insertMoments(imported.moments)
+                    }
+                }
+                if (importAsPrivate) {
+                    prefState.value = prefState.value.copy(
+                        isArchiveBusy = false,
+                        isPrivateMode = true,
+                        activePrivateAlbumId = imported.album.id
+                    )
+                } else {
+                    prefState.value = prefState.value.copy(
+                        isArchiveBusy = false,
+                        isPrivateMode = false,
+                        activeAlbumId = imported.album.id
+                    )
+                    prefs.edit().putString(KEY_ACTIVE_ALBUM, imported.album.id).apply()
+                }
+                onResult(true, imported.album.title)
+            } else {
+                prefState.value = prefState.value.copy(isArchiveBusy = false)
+                onResult(false, null)
             }
         }
     }

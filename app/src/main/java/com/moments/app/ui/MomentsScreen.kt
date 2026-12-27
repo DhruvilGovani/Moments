@@ -1,7 +1,12 @@
 package com.moments.app.ui
 
+import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -48,6 +53,7 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Eco
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.LocationOn
@@ -99,8 +105,10 @@ import com.moments.app.ui.components.AlbumsScreen
 import com.moments.app.ui.components.CreeperVineSegment
 import com.moments.app.ui.components.EditAlbumDialog
 import com.moments.app.ui.components.EditBoxDialog
+import com.moments.app.ui.components.ExportAlbumDialog
 import com.moments.app.ui.components.ForgotPinDialog
 import com.moments.app.ui.components.GardenAtmosphereOverlay
+import com.moments.app.ui.components.ImportAlbumDialog
 import com.moments.app.ui.components.LightboxOverlay
 import com.moments.app.ui.components.MomentVideoPlayer
 import com.moments.app.ui.components.NewAlbumDialog
@@ -123,6 +131,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 
@@ -184,6 +193,8 @@ private fun computeClosestMomentIndex(
 @Composable
 fun MomentsScreen(
     uiState: MomentsUiState,
+    pendingImportUri: Uri? = null,
+    onConsumePendingImport: () -> Unit = {},
     onSelectAlbum: (String) -> Unit,
     onToggleNightGarden: () -> Unit,
     onToggleShowHiddenBoxes: () -> Unit,
@@ -212,8 +223,12 @@ fun MomentsScreen(
     onSetAlbumCoverFromDevice: (AlbumEntity, Uri) -> Unit,
     onUpdateAlbumCoverCrop: (AlbumEntity, Float, Float, Float) -> Unit,
     onToggleMomentTitleVisibility: (MomentEntity) -> Unit,
-    onDeleteMoment: (MomentEntity) -> Unit
+    onDeleteMoment: (MomentEntity) -> Unit,
+    onExportAlbumToShareFile: (AlbumWithMoments, (File?) -> Unit) -> Unit = { _, cb -> cb(null) },
+    onExportAlbumToUri: (AlbumWithMoments, Uri, (Boolean) -> Unit) -> Unit = { _, _, cb -> cb(false) },
+    onImportAlbumFromArchive: (Uri, Boolean, (Boolean, String?) -> Unit) -> Unit = { _, _, cb -> cb(false, null) }
 ) {
+    val context = LocalContext.current
     val activeAlbum = uiState.activeAlbum
     val listState = rememberLazyListState()
     val hazeState = remember { HazeState() }
@@ -274,10 +289,29 @@ fun MomentsScreen(
     var activePinDialogMode by remember { mutableStateOf<PinDialogMode?>(null) }
     var showForgotPinDialog by remember { mutableStateOf(false) }
     var pendingPrivacyAlbum by remember { mutableStateOf<AlbumEntity?>(null) }
+    var exportingAlbumId by remember { mutableStateOf<String?>(null) }
+    var activeImportUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingPrivateImportUri by remember { mutableStateOf<Uri?>(null) }
+
+    val importArchivePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            activeImportUri = uri
+        }
+    }
+
+    LaunchedEffect(pendingImportUri) {
+        if (pendingImportUri != null) {
+            activeImportUri = pendingImportUri
+            onConsumePendingImport()
+        }
+    }
 
     LaunchedEffect(uiState.isPrivateMode, uiState.isVaultUnlocked) {
         lightboxStartIndex = null
         activeBoxEdit = null
+        exportingAlbumId = null
     }
 
     val vineColor = if (uiState.isNightGarden) MomentsPalette.Sage else MomentsPalette.Forest
@@ -546,6 +580,15 @@ fun MomentsScreen(
                                     showNewAlbumDialog = true
                                 }
                             )
+                            DropdownMenuItem(
+                                text = { Text("Import Album (.moments)") },
+                                leadingIcon = { Icon(Icons.Rounded.FileOpen, contentDescription = null) },
+                                onClick = {
+                                    showAddMenu = false
+                                    onSuppressAutoLockForPicker()
+                                    importArchivePicker.launch(arrayOf("*/*"))
+                                }
+                            )
                         }
                     }
 
@@ -751,11 +794,91 @@ fun MomentsScreen(
                     activePinDialogMode = if (uiState.isPinConfigured) PinDialogMode.UNLOCK else PinDialogMode.SETUP
                 }
             },
+            onExportAlbum = { targetAlbum -> exportingAlbumId = targetAlbum.id },
             onSave = { updated -> onUpdateAlbum(updated) },
             onPickDeviceCover = onSetAlbumCoverFromDevice,
             onUpdateCoverCrop = onUpdateAlbumCoverCrop,
             onDelete = { toDelete -> onDeleteAlbum(toDelete) },
             onDismiss = { editingHerbariumAlbumId = null }
+        )
+    }
+
+    // Offline .moments Export Dialog
+    val exportingAlbum = exportingAlbumId?.let { id ->
+        uiState.displayedHerbariumAlbums.firstOrNull { it.album.id == id }
+    }
+    exportingAlbum?.let { albumItem ->
+        ExportAlbumDialog(
+            albumWithMoments = albumItem,
+            isBusy = uiState.isArchiveBusy,
+            onBeforeLaunchPicker = onSuppressAutoLockForPicker,
+            onShareArchive = {
+                onExportAlbumToShareFile(albumItem) { file ->
+                    if (file != null) {
+                        try {
+                            val shareUri = FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                file
+                            )
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/octet-stream"
+                                putExtra(Intent.EXTRA_STREAM, shareUri)
+                                putExtra(Intent.EXTRA_SUBJECT, albumItem.album.title)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            onSuppressAutoLockForPicker()
+                            context.startActivity(Intent.createChooser(sendIntent, "Share album"))
+                            exportingAlbumId = null
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "Couldn't open share sheet", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        Toast.makeText(context, "Couldn't export this album", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onSaveArchiveToUri = { targetUri ->
+                onExportAlbumToUri(albumItem, targetUri) { ok ->
+                    Toast.makeText(
+                        context,
+                        if (ok) "Album saved" else "Couldn't save album file",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    if (ok) exportingAlbumId = null
+                }
+            },
+            onDismiss = { exportingAlbumId = null }
+        )
+    }
+
+    // Offline .moments Import Dialog
+    activeImportUri?.let { importUri ->
+        ImportAlbumDialog(
+            archiveUri = importUri,
+            enablePrivateAlbums = uiState.enablePrivateAlbums,
+            isBusy = uiState.isArchiveBusy,
+            onConfirmImport = { importAsPrivate ->
+                if (importAsPrivate && !uiState.isVaultUnlocked) {
+                    pendingPrivateImportUri = importUri
+                    activeImportUri = null
+                    activePinDialogMode = if (uiState.isPinConfigured) PinDialogMode.UNLOCK else PinDialogMode.SETUP
+                } else {
+                    onImportAlbumFromArchive(importUri, importAsPrivate) { ok, title ->
+                        Toast.makeText(
+                            context,
+                            if (ok) "Imported \"${title ?: "Album"}\"" else "Couldn't import this file",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        if (ok) {
+                            activeImportUri = null
+                            showMoreAlbumsScreen = false
+                            scope.launch { listState.scrollToItem(0) }
+                        }
+                    }
+                }
+            },
+            onDismiss = { activeImportUri = null }
         )
     }
 
@@ -773,6 +896,21 @@ fun MomentsScreen(
                         if (pending != null) {
                             onToggleAlbumPrivacy(pending) {}
                         }
+                        val pendingImport = pendingPrivateImportUri
+                        pendingPrivateImportUri = null
+                        if (pendingImport != null) {
+                            onImportAlbumFromArchive(pendingImport, true) { importedOk, title ->
+                                Toast.makeText(
+                                    context,
+                                    if (importedOk) "Imported \"${title ?: "Album"}\" to Private" else "Couldn't import this file",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                if (importedOk) {
+                                    showMoreAlbumsScreen = false
+                                    scope.launch { listState.scrollToItem(0) }
+                                }
+                            }
+                        }
                     }
                     cb(ok)
                 }
@@ -785,6 +923,21 @@ fun MomentsScreen(
                         if (pending != null) {
                             onToggleAlbumPrivacy(pending) {}
                         }
+                        val pendingImport = pendingPrivateImportUri
+                        pendingPrivateImportUri = null
+                        if (pendingImport != null) {
+                            onImportAlbumFromArchive(pendingImport, true) { importedOk, title ->
+                                Toast.makeText(
+                                    context,
+                                    if (importedOk) "Imported \"${title ?: "Album"}\" to Private" else "Couldn't import this file",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                if (importedOk) {
+                                    showMoreAlbumsScreen = false
+                                    scope.launch { listState.scrollToItem(0) }
+                                }
+                            }
+                        }
                     }
                     cb(ok)
                 }
@@ -793,11 +946,13 @@ fun MomentsScreen(
             onForgotPin = {
                 activePinDialogMode = null
                 pendingPrivacyAlbum = null
+                pendingPrivateImportUri = null
                 showForgotPinDialog = true
             },
             onDismiss = {
                 activePinDialogMode = null
                 pendingPrivacyAlbum = null
+                pendingPrivateImportUri = null
             }
         )
     }
